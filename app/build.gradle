@@ -110,6 +110,34 @@ android {
             buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "false"
             applicationIdSuffix ".leia.redmagic"
         }
+
+        // First-generation Lume Pad (LPD-10W, 2021) — a Leia lightfield panel, but from
+        // before CNSDK and quite a different thing. Its diffractive backlight is not
+        // steered: four views sit in fixed directions and nothing tracks the viewer, so the
+        // weave is a fixed column pattern this app draws itself (LumePad1View) and the only
+        // thing asked of the device is to switch its 3D backlight on. That switch is the
+        // framework shared library com.leia.android.lights, present on the device itself;
+        // com.leia:leiasdk below is only the compile-time shim around it, and it is public,
+        // so unlike the Lume Pad 2 and Red Magic flavours this one needs no extracted
+        // connector and nothing is kept out of this repository.
+        //
+        // Scope is deliberately Moonlight3D's and no more (user's decision, 2026-12-01):
+        // stream, three-finger hold to toggle, half-width side by side. No 2D-to-3D, no
+        // tune bar, no tilt correction -- all of those assume a tracked panel.
+        //
+        // NOT YET RUN ON THE HARDWARE. See docs/lume-pad-1-notes.md section 7.
+        leiaLumepad1 {
+            dimension "panel"
+            // LEIA_BUILD means "the panel weaves for itself from face tracking", which is
+            // what hides the column alignment setting. Here the weave is ours and that
+            // setting is one of the two things that decide whether 3D comes out right, so
+            // this build is not a LEIA_BUILD in that sense.
+            buildConfigField "boolean", "LEIA_BUILD", "false"
+            // The Lume Pad 2 needs its window pinned to full brightness in 3D. Whether this
+            // panel does is unknown until someone looks; the driver honours this flag.
+            buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "false"
+            applicationIdSuffix ".leia.lumepad1"
+        }
     }
 
     sourceSets {
@@ -268,6 +296,11 @@ dependencies {
     // (see the leiaRedmagic flavour comment above) and the connectors are not interchangeable.
     leiaLumepadImplementation fileTree(dir: 'libs', include: ['leia-cnsdk*.jar'])
     leiaRedmagicImplementation fileTree(dir: 'libs/redmagic', include: ['leia-cnsdk*.jar'])
+    // First-generation Lume Pad: the 3D backlight only. This one IS published -- Leia's
+    // gradle-release repository is open (unlike the gradle-dev one CNSDK sits in), and the
+    // AAR is a 55 KB shim over the device's own com.leia.android.lights library. Same
+    // version the one public app that drives this panel uses (SupernaviX/vvb).
+    leiaLumepad1Implementation 'com.leia:leiasdk:4.5.3'
 
     // Unit test dependencies
     testImplementation 'junit:junit:4.13.2'

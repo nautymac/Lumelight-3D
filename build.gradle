@@ -14,6 +14,10 @@ allprojects {
         mavenCentral()
         google()
         maven { url = uri("https://jitpack.io") }
+        // Leia's public release repository, for com.leia:leiasdk (the first-generation Lume
+        // Pad's backlight shim, used by the leiaLumepad1 flavour). Open, no credentials --
+        // the CNSDK artifacts the Lume Pad 2 needs are in gradle-dev, which is not.
+        maven { url = uri("https://leiainc.jfrog.io/leiainc/gradle-release") }
     }
 }
 

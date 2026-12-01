@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Wording for the first-generation Lume Pad. The shared strings are written for the other
+    panels: the Lume Pad 2 is handed two views and builds its own eight from where it sees
+    your face, and the lens film is calibrated as a continuous lens. Neither describes this
+    device, where the pattern is fixed, nothing is tracked, and the only two things that can
+    be wrong are which column the pattern starts on and which half is the left eye.
+-->
+<resources>
+
+    <string name="title_stereo_output_mode">3D Output</string>
+    <string name="summary_stereo_output_mode">Side-by-Side feeds 3D glasses. Glasses-Free weaves both eyes into the panel\'s columns and turns on its 3D backlight.</string>
+
+    <string name="stereo_output_sbs">Side-by-Side (3D glasses)</string>
+    <string name="stereo_output_interlaced_2v">Glasses-Free 3D</string>
+
+    <!-- Only one source on this build, by design: the host sends the two eyes. -->
+    <string name="title_render_mode">3D Source</string>
+    <string name="summary_render_mode">The host sends both eyes side by side, which this build weaves into the panel. The 3D toggle in the stream menu (or holding three fingers on screen) switches between flat and 3D.</string>
+    <string name="render_mode_2d">Side by Side (host sends 3D)</string>
+
+    <!-- These two are the whole calibration on this panel, so they say what to look for. -->
+    <string name="title_interlace_view_offset">Column Alignment</string>
+    <string name="summary_interlace_view_offset">Which of the panel\'s four columns the weave starts on. Step through 0 to 3 while watching: on the right one the picture snaps into depth instead of looking doubled or washed out.</string>
+    <string name="title_interlace_swap_eyes">Swap Left/Right Eye</string>
+    <string name="summary_interlace_swap_eyes">Turn on if depth looks inverted, with near things sitting further away than far ones.</string>
+
+</resources>

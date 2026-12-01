@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    First-generation Lume Pad. Two deliberate cuts against the shared lists:
+
+    - The four-view weave is dropped. This panel's view count is its own business (it reports
+      it, and the weave is built from that), so a four-view entry here would mean nothing.
+    - 3D source offers only "the host sends side by side". This build does what Moonlight3D
+      does and no more, so there is no 2D-to-3D converter to pick: this panel has no
+      converter of its own, and the depth model in the other flavours is not part of this one.
+-->
+<resources>
+
+    <string-array name="stereo_output_mode_names">
+        <item>@string/stereo_output_sbs</item>
+        <item>@string/stereo_output_interlaced_2v</item>
+    </string-array>
+
+    <string-array name="stereo_output_mode_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+
+    <string-array name="render_mode_names">
+        <item>@string/render_mode_2d</item>
+    </string-array>
+
+    <string-array name="render_mode_values" translatable="false">
+        <item>0</item>
+    </string-array>
+
+</resources>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="title_stereo_output_mode">3D 출력</string>
+    <string name="summary_stereo_output_mode">Side-by-Side는 3D 안경용입니다. 나안 3D는 두 눈을 패널 열에 짜 넣고 3D 백라이트를 켭니다.</string>
+
+    <string name="stereo_output_sbs">Side-by-Side (3D 안경)</string>
+    <string name="stereo_output_interlaced_2v">나안 3D</string>
+
+    <string name="title_render_mode">3D 원본</string>
+    <string name="summary_render_mode">PC가 좌우 두 눈을 한 화면에 담아 보내고, 이 빌드가 그것을 패널에 짜 넣습니다. 평면과 3D는 스트림 메뉴의 3D 전환(또는 화면에 손가락 3개를 1초간 대기)으로 바꿉니다.</string>
+    <string name="render_mode_2d">Side by Side (PC가 3D로 보냄)</string>
+
+    <string name="title_interlace_view_offset">열 정렬</string>
+    <string name="summary_interlace_view_offset">패널의 네 열 중 어디서 짜기를 시작할지 정합니다. 보면서 0~3을 차례로 바꿔 보세요. 맞는 값에서는 겹쳐 보이거나 흐릿하던 화면이 깊이로 딱 들어맞습니다.</string>
+    <string name="title_interlace_swap_eyes">좌우 눈 바꾸기</string>
+    <string name="summary_interlace_swap_eyes">깊이가 반대로 보일 때(가까운 것이 더 멀어 보일 때) 켜세요.</string>
+
+</resources>

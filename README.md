@@ -23,6 +23,7 @@
 |---|---|---|---|
 | Lume Pad 2 (`leiaLumepad`) | Leia Lume Pad 2 | `com.limelight.leia.noirdebug` | 0.8.20 |
 | Red Magic (`leiaRedmagic`) | RedMagic Tablet 3D Explorer Edition (모델 `NP02J`, 코드네임 `K68`) | `com.limelight.leia.redmagic.noirdebug` | 0.10.x |
+| Lume Pad 1 (`leiaLumepad1`) · **실기 검증 전** | Leia Lume Pad 1 (`LPD-10W`, 1세대) | `com.limelight.leia.lumepad1.noirdebug` | 쓰지 않음 |
 
 두 기기 모두 위빙 본체·위빙 셰이더·얼굴추적은 기기에 이미 설치된 Leia CNSDK가 하고, 앱에는 그 버전에 맞는 얇은 연결부만 들어갑니다. 두 빌드는 패키지가 달라서 한 기기에 함께 설치할 수 있습니다.
 
@@ -74,9 +75,12 @@ APK를 배포하지 않습니다. Leia CNSDK가 들어가야 하는데, CNSDK는
 
   기기에는 Leia 시스템 앱(`com.leialoft.display.config`, `com.leia.headtrackingservice`, `com.leiainc.media.service`)이 있어야 합니다. 두 기기 모두 기본으로 들어 있습니다.
 
+  **Lume Pad 1(1세대, `leiaLumepad1`)은 준비할 것이 없습니다.** 이 기기는 CNSDK 이전 세대라 위빙을 앱이 직접 합니다(고정 4열 패턴). 기기에서 쓰는 것은 3D 백라이트 전환뿐이고, 그 라이브러리(`com.leia.android.lights`)는 기기 안에 있습니다 — 빌드에 들어가는 `com.leia:leiasdk`는 Leia의 **공개** maven에서 자동으로 받아오는 얇은 껍데기입니다. 다만 **아직 실기에서 돌려 본 적이 없습니다**: 확인 순서와 조정 방법은 [docs/lume-pad-1-notes.md](docs/lume-pad-1-notes.md) 8절에 있습니다.
+
 ```
 ./gradlew assembleNonRoot_gameLeiaLumepadDebug    # Lume Pad 2
 ./gradlew assembleNonRoot_gameLeiaRedmagicDebug   # Red Magic
+./gradlew assembleNonRoot_gameLeiaLumepad1Debug   # Lume Pad 1 (first gen, untested)
 ```
 
 APK는 `app/build/outputs/apk/nonRoot_gameLeiaLumepad/debug/`, `app/build/outputs/apk/nonRoot_gameLeiaRedmagic/debug/`에 나옵니다.
@@ -98,6 +102,7 @@ An [Artemis](https://github.com/ClassicOldSong/moonlight-android) (Moonlight And
 |---|---|---|---|
 | Lume Pad 2 (`leiaLumepad`) | Leia Lume Pad 2 | `com.limelight.leia.noirdebug` | 0.8.20 |
 | Red Magic (`leiaRedmagic`) | RedMagic Tablet 3D Explorer Edition (model `NP02J`, codename `K68`) | `com.limelight.leia.redmagic.noirdebug` | 0.10.x |
+| Lume Pad 1 (`leiaLumepad1`) · **not yet tried on the hardware** | Leia Lume Pad 1 (`LPD-10W`, first generation) | `com.limelight.leia.lumepad1.noirdebug` | none |
 
 On both, the weaving core, the weaving shader and face tracking are done by the CNSDK already installed on the device; the app carries only a thin connector matching that version. The two builds have different package names, so both can be installed on one device.
 
@@ -149,9 +154,12 @@ You need JDK 17, the Android SDK and NDK, and `git submodule update --init --rec
 
   The device needs the Leia system apps (`com.leialoft.display.config`, `com.leia.headtrackingservice`, `com.leiainc.media.service`). Both devices ship with all three.
 
+  **The Lume Pad 1 (`leiaLumepad1`) needs none of this.** That device predates CNSDK, so the app weaves for itself (a fixed four-column pattern) and the only thing asked of the device is to switch its 3D backlight on. That library (`com.leia.android.lights`) lives on the device; the `com.leia:leiasdk` shim in the build comes from Leia's **public** maven automatically. It has **not been tried on the hardware yet** — what to check, and the two settings that decide whether 3D comes out right, are in [docs/lume-pad-1-notes.md](docs/lume-pad-1-notes.md) (Korean), section 8.
+
 ```
 ./gradlew assembleNonRoot_gameLeiaLumepadDebug    # Lume Pad 2
 ./gradlew assembleNonRoot_gameLeiaRedmagicDebug   # Red Magic
+./gradlew assembleNonRoot_gameLeiaLumepad1Debug   # Lume Pad 1 (first gen, untested)
 ```
 
 The APKs land in `app/build/outputs/apk/nonRoot_gameLeiaLumepad/debug/` and `app/build/outputs/apk/nonRoot_gameLeiaRedmagic/debug/`.

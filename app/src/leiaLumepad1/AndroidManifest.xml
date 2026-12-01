@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Extras for the first-generation Lume Pad (LPD-10W).
+
+    One line, and it is the whole device side of this flavour. The 3D backlight is driven
+    through com.leia.android.lights, a framework shared library that exists only on Leia's
+    own hardware; com.leia:leiasdk in the build is just the compile-time shim around it.
+    required="false" so the APK still installs and runs (as plain Lumelight) anywhere else,
+    where LeiaSDK.getDisplayManager returns null and the driver reports that it does not own
+    the weave.
+
+    Nothing else is needed. Unlike the Lume Pad 2 flavour there is no camera permission (this
+    panel does not track the viewer), no WRITE_SETTINGS (no brightness rewrite), and no
+    <queries> (no Leia system services are looked up, because the weave is drawn in this app).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <uses-library
+            android:name="com.leia.android.lights"
+            android:required="false" />
+    </application>
+
+</manifest>
