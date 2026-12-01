@@ -9,6 +9,9 @@
 > **상태 (2026-12-01): 구현 완료, 실기 검증 대기.** `leiaLumepad1` 플레이버로 들어갔다(8절). 이
 > 저장소에는 LP1 실기가 없어 위빙 정렬·백라이트 거동·성능은 확인하지 못했다 — 기기를 가진 쪽에서
 > 7절·8-3절 순서로 확인하면 된다.
+>
+> 배포: pre-release [`v1.3.3-lumepad1.1`](https://github.com/nautymac/Lumelight-3D/releases/tag/v1.3.3-lumepad1.1)
+> (APK + 한/영 사용법). OneDrive 패키지는 `Lumelight-3D_github_release/lumepad1/`.
 
 ## 1. 결론
 
