@@ -1,5 +1,17 @@
 apply plugin: 'com.android.application'
 
+// Where a debug report can be mailed, read from local.properties (debugReportEmail=...)
+// rather than written here: this repository is public and a plain address in it is a spam
+// magnet. A build without the property simply does not offer the mail button -- the GitHub
+// issue and the share sheet are always there.
+def debugReportEmail = ""
+def localProperties = rootProject.file("local.properties")
+if (localProperties.exists()) {
+    Properties properties = new Properties()
+    localProperties.withInputStream { properties.load(it) }
+    debugReportEmail = properties.getProperty("debugReportEmail", "")
+}
+
 android {
     ndkVersion "27.0.12077973"
 
@@ -16,6 +28,8 @@ android {
 
         // Generate native debug symbols to allow Google Play to symbolicate our native crashes
         ndk.debugSymbolLevel = 'FULL'
+
+        buildConfigField "String", "REPORT_EMAIL", "\"" + debugReportEmail + "\""
     }
 
     flavorDimensions.add("root")

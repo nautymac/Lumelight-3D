@@ -201,15 +201,69 @@ public final class DebugReport {
                 ? Environment.DIRECTORY_DOWNLOADS + "/" + downloadName
                 : activity.getString(R.string.debug_report_saved_in_app);
 
-        new AlertDialog.Builder(activity)
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.debug_report_dialog_title)
                 .setMessage(activity.getString(R.string.debug_report_dialog_message, where))
                 .setPositiveButton(R.string.debug_report_github,
-                        (dialog, which) -> openIssue(activity, report))
-                .setNeutralButton(R.string.debug_report_share,
-                        (dialog, which) -> shareFile(activity, file))
-                .setNegativeButton(R.string.debug_report_close, null)
-                .show();
+                        (d, which) -> openIssue(activity, report));
+        if (BuildConfig.REPORT_EMAIL.isEmpty()) {
+            dialog.setNeutralButton(R.string.debug_report_share,
+                    (d, which) -> shareFile(activity, file));
+            dialog.setNegativeButton(R.string.debug_report_close, null);
+        } else {
+            dialog.setNeutralButton(R.string.debug_report_mail,
+                    (d, which) -> sendMail(activity, file, report));
+            dialog.setNegativeButton(R.string.debug_report_share,
+                    (d, which) -> shareFile(activity, file));
+        }
+        dialog.show();
+    }
+
+    /**
+     * Straight to the address this build was given, which is not in the repository (see
+     * app/build.gradle). Nothing is sent by this app: the device's own mail app sends it from
+     * the tester's own account, so no server of ours is involved -- and a device with no mail
+     * account set up has nothing to open, which is what the other two paths are for.
+     */
+    private static void sendMail(Activity activity, File file, String report) {
+        Intent mail = new Intent(Intent.ACTION_SEND);
+        mail.putExtra(Intent.EXTRA_EMAIL, new String[]{BuildConfig.REPORT_EMAIL});
+        mail.putExtra(Intent.EXTRA_SUBJECT, issueTitle());
+        mail.putExtra(Intent.EXTRA_TEXT, mailBody(report));
+        if (file != null && file.exists()) {
+            try {
+                Uri uri = FileProvider.getUriForFile(activity,
+                        activity.getPackageName() + ".fileprovider", file);
+                mail.putExtra(Intent.EXTRA_STREAM, uri);
+                mail.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Throwable error) {
+                // The body still carries what the device and the build are.
+                Log.w(TAG, "Could not attach the report", error);
+            }
+        }
+
+        // message/rfc822 keeps the chooser to mail apps. Not every device has one that
+        // claims it, so plain text is the second try.
+        String[] types = {"message/rfc822", "text/plain"};
+        for (String type : types) {
+            mail.setType(type);
+            try {
+                activity.startActivity(Intent.createChooser(mail,
+                        activity.getString(R.string.debug_report_mail)));
+                return;
+            } catch (android.content.ActivityNotFoundException error) {
+                // Try the next one.
+            }
+        }
+        Toast.makeText(activity, R.string.debug_report_no_mail, Toast.LENGTH_LONG).show();
+    }
+
+    /** What the mail says before the attachment: the ask, then the head of the report. */
+    private static String mailBody(String report) {
+        return "무엇을 하면 그렇게 되는지 한두 줄 적어 주세요."
+                + "\nA line or two about what happens, please.\n\n\n"
+                + "----\n"
+                + cut(report, "-- 3D log --");
     }
 
     private static void openIssue(Activity activity, String report) {

@@ -753,8 +753,11 @@
     <string name="summary_debug_report">Collects the app log, what this device is and what the 3D panel reports, then fills in a GitHub issue ready to submit. Use it when something does not work.</string>
     <string name="debug_report_collecting">Collecting the log…</string>
     <string name="debug_report_dialog_title">Debug report</string>
-    <string name="debug_report_dialog_message">The log is collected and saved as %1$s.\n\nOpen GitHub fills in an issue for you — press \"Submit new issue\" there, and attach that file. Send file hands it to another app instead.</string>
+    <string name="debug_report_dialog_message">The log is collected and saved as %1$s.\n\nSend by mail is the shortest way. Open GitHub fills in an issue instead — press \"Submit new issue\" there and attach that file. Send file hands the same file to any other app.</string>
     <string name="debug_report_github">Open GitHub</string>
+    <!-- The address comes from local.properties, so a build without it hides this. -->
+    <string name="debug_report_mail">Send by mail</string>
+    <string name="debug_report_no_mail">No mail app on this device. Use Open GitHub or Send file instead.</string>
     <string name="debug_report_share">Send file</string>
     <string name="debug_report_close">Close</string>
     <string name="debug_report_after_github">Press \"Submit new issue\" on the page. The whole report is on the clipboard too.</string>
