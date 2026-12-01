@@ -291,4 +291,21 @@
     <string name="summary_enable_commit_text">소프트 키보드의 여러 글자 입력(제스처 타이핑, 예측, 음성 입력)을 PC로 전달합니다. 키 단위 입력에 의존하는 게임에서는 문제가 발생할 수 있습니다.</string>
     <string name="leia_tracking_active">눈 추적 동작 중</string>
     <string name="leia_tracking_unavailable">눈 추적 사용 불가</string>
+    <!-- 동작이 안 될 때 누르는 버튼. -->
+    <string name="title_debug_report">디버그 리포트 보내기</string>
+    <string name="summary_debug_report">이 앱의 로그와 기기·3D 패널 상태를 모아 GitHub 이슈를 미리 채워 열어 줍니다. 동작이 이상할 때 눌러 주세요.</string>
+    <string name="debug_report_collecting">로그를 모으고 있습니다…</string>
+    <string name="debug_report_dialog_title">디버그 리포트</string>
+    <string name="debug_report_dialog_message">로그를 모았습니다. 파일: %1$s\n\nGitHub 열기를 누르면 이슈가 미리 채워져 열립니다 — 그 화면에서 \"Submit new issue\"를 누르고 위 파일을 첨부해 주세요. 파일 보내기는 카톡·메일 같은 다른 앱으로 보내는 길입니다.</string>
+    <string name="debug_report_github">GitHub 열기</string>
+    <string name="debug_report_share">파일 보내기</string>
+    <string name="debug_report_close">닫기</string>
+    <string name="debug_report_after_github">열린 화면에서 \"Submit new issue\"를 눌러 주세요. 전체 리포트는 클립보드에도 들어 있습니다.</string>
+    <string name="debug_report_failed">로그를 모으지 못했습니다.</string>
+    <string name="debug_report_no_browser">이 기기에서 그 화면을 여는 앱이 없습니다. 파일 보내기를 사용해 주세요.</string>
+    <string name="debug_report_saved_in_app">앱 안의 파일</string>
+    <string name="debug_report_crash_title">지난번에 앱이 비정상 종료되었습니다</string>
+    <string name="debug_report_crash_message">지난번에 앱이 스스로 종료됐습니다. 그때 기록을 리포트로 보낼까요?</string>
+    <string name="debug_report_crash_send">리포트 보내기</string>
+    <string name="debug_report_crash_dismiss">나중에</string>
 </resources>

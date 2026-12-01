@@ -748,4 +748,21 @@
 
     <string name="title_checkbox_full_screen">Enable Full Screen</string>
     <string name="summary_checkbox_full_screen">Hide system bars with immersive mode</string>
+    <!-- One button for "it doesn't work": collects the log and offers it to GitHub. -->
+    <string name="title_debug_report">Send a debug report</string>
+    <string name="summary_debug_report">Collects the app log, what this device is and what the 3D panel reports, then fills in a GitHub issue ready to submit. Use it when something does not work.</string>
+    <string name="debug_report_collecting">Collecting the log…</string>
+    <string name="debug_report_dialog_title">Debug report</string>
+    <string name="debug_report_dialog_message">The log is collected and saved as %1$s.\n\nOpen GitHub fills in an issue for you — press \"Submit new issue\" there, and attach that file. Send file hands it to another app instead.</string>
+    <string name="debug_report_github">Open GitHub</string>
+    <string name="debug_report_share">Send file</string>
+    <string name="debug_report_close">Close</string>
+    <string name="debug_report_after_github">Press \"Submit new issue\" on the page. The whole report is on the clipboard too.</string>
+    <string name="debug_report_failed">The log could not be collected.</string>
+    <string name="debug_report_no_browser">Nothing on this device can open the page. Use Send file instead.</string>
+    <string name="debug_report_saved_in_app">a file inside the app</string>
+    <string name="debug_report_crash_title">Lumelight closed unexpectedly</string>
+    <string name="debug_report_crash_message">The app went down on its own last time. Send a report with what happened?</string>
+    <string name="debug_report_crash_send">Send a report</string>
+    <string name="debug_report_crash_dismiss">Not now</string>
 </resources>

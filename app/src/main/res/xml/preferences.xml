@@ -1015,6 +1015,12 @@
         app:initialExpandedChildrenCount="1"
         app:iconSpaceReserved="false">
 
+        <Preference
+            android:key="pref_debug_report"
+            android:summary="@string/summary_debug_report"
+            android:title="@string/title_debug_report"
+            app:iconSpaceReserved="false" />
+
         <com.limelight.preferences.LanguagePreference
             android:defaultValue="default"
             android:entries="@array/language_names"

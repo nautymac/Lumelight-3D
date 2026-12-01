@@ -24,6 +24,7 @@ import com.limelight.preferences.StreamSettings;
 import com.limelight.profiles.ProfilesManager;
 import com.limelight.ui.AdapterFragment;
 import com.limelight.ui.AdapterFragmentCallbacks;
+import com.limelight.utils.DebugReport;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.HelpLauncher;
 import com.limelight.utils.ServerHelper;
@@ -373,6 +374,9 @@ public class PcView extends AppCompatActivity implements AdapterFragmentCallback
 
         // Display a decoder crash notification if we've returned after a crash
         UiHelper.showDecoderCrashDialog(this);
+
+        // And if the app itself went down, offer to send what it left behind.
+        DebugReport.promptAfterCrash(this);
 
         refreshProfileButton();
 
