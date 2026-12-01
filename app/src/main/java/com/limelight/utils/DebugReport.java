@@ -37,7 +37,9 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
@@ -81,6 +83,21 @@ public final class DebugReport {
     private static final String SKIP_PREFS =
             "(?i).*(address|hostname|host_|uuid|mac|serial|token|password|cookie|email|account|pin).*";
 
+    /**
+     * Tags asked of logcat directly, so that the lines which say whether the panel came up
+     * are not lost. The sieve below works on the tail of the whole log, and a streaming app
+     * fills that in well under a minute: the first report back from a Lume Pad 2 panel
+     * carried fifty seconds and not one line of the panel's startup. Asked for by tag, the
+     * same lines survive for as long as the buffer holds them. No --pid here on purpose --
+     * Leia's own services log the other half of this story.
+     */
+    private static final String[] PANEL_TAGS = {
+            "PanelDriver", "GlassPanel", "LumePad1View", "LeiaSDK", "LeiaSDKJNI",
+            "LeiaMediaSDK", "LeiaDisplayManager", "leia", "Leia", "leiaSDK", "CNSDK",
+            "Core", "Core-Loader", "serv", "HTS-Client", "HTS-Server",
+    };
+
+    private static final int PANEL_CHARS = 12000;
     private static final int FILTERED_CHARS = 24000;
     private static final int FULL_CHARS = 150000;
     /** A GitHub issue arrives as a query string, and a very long URL is simply refused. */
@@ -325,10 +342,13 @@ public final class DebugReport {
         out.append("build id : ").append(Build.FINGERPRINT).append('\n');
         out.append("abis     : ").append(join(Build.SUPPORTED_ABIS)).append('\n');
         out.append("locale   : ").append(Locale.getDefault()).append('\n');
+        out.append("connector: ").append(connector(context)).append('\n');
         out.append(display(context));
         out.append('\n');
 
+        out.append("-- panel driver --\n").append(PanelDriver.status()).append('\n');
         out.append("-- panel system apps --\n").append(panelApps(context)).append('\n');
+        out.append("-- permissions --\n").append(permissions(context)).append('\n');
         out.append("-- settings --\n").append(settings(context)).append('\n');
 
         String crash = readText(new File(context.getFilesDir(), CRASH_FILE));
@@ -337,7 +357,8 @@ public final class DebugReport {
         }
 
         String logcat = readLogcat();
-        out.append("-- 3D log --\n").append(tail(filter(logcat), FILTERED_CHARS)).append("\n\n");
+        out.append("-- 3D log --\n").append(panelLog())
+                .append(tail(filter(logcat), FILTERED_CHARS)).append("\n\n");
         out.append("-- full log --\n").append(tail(logcat, FULL_CHARS)).append('\n');
         return out.toString();
     }
@@ -430,6 +451,72 @@ public final class DebugReport {
             out.append("  (").append(error).append(")\n");
         }
         return out.toString();
+    }
+
+    /**
+     * The CNSDK connector built into this APK, which is not the version of anything on the
+     * device. The 0.8 and 0.10 connectors are a loader and little else: the core itself is
+     * taken from the device's own com.leialoft.display.config, so this number is only any
+     * use next to that app's version above. The 0.6 connector carries its own core and does
+     * not care what the device has.
+     */
+    private static String connector(Context context) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                context.getAssets().open("cnsdk.version"), StandardCharsets.UTF_8))) {
+            String version = reader.readLine();
+            return version == null || version.trim().isEmpty() ? "(unnamed)" : version.trim();
+        } catch (Throwable t) {
+            return "none in this build";
+        }
+    }
+
+    /**
+     * What this app has been granted. The camera is the one that matters here: face tracking
+     * is a camera client, and a panel whose tracker cannot open the camera can stay flat
+     * without a word on screen.
+     */
+    private static String permissions(Context context) {
+        StringBuilder out = new StringBuilder();
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(
+                    context.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS);
+            String[] names = info.requestedPermissions;
+            int[] flags = info.requestedPermissionsFlags;
+            if (names != null) {
+                for (int i = 0; i < names.length; i++) {
+                    boolean granted = flags != null && i < flags.length
+                            && (flags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
+                    out.append("  ").append(granted ? "yes " : "NO  ")
+                            .append(names[i].replace("android.permission.", ""))
+                            .append('\n');
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 23) {
+                out.append("  ").append(android.provider.Settings.System.canWrite(context)
+                        ? "yes " : "NO  ").append("WRITE_SETTINGS (brightness, special)\n");
+            }
+        } catch (Throwable t) {
+            out.append("  (could not be read: ").append(t).append(")\n");
+        }
+        return out.length() == 0 ? "  (none)\n" : out.toString();
+    }
+
+    /** Panel lines asked of logcat by tag: see {@link #PANEL_TAGS}. */
+    private static String panelLog() {
+        List<String> command = new ArrayList<>();
+        command.add("logcat");
+        command.add("-d");
+        command.add("-v");
+        command.add("time");
+        for (String tag : PANEL_TAGS) {
+            command.add(tag + ":V");
+        }
+        command.add("*:S");
+        String out = exec(command.toArray(new String[0]));
+        if (out == null || out.trim().isEmpty()) {
+            return "(nothing under the panel's own log tags)\n\n";
+        }
+        return "(panel tags, as far back as the log goes)\n" + tail(out, PANEL_CHARS) + "\n";
     }
 
     private static String readLogcat() {

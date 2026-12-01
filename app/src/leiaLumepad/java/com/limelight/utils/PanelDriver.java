@@ -47,6 +47,15 @@ public final class PanelDriver {
     private static PanelDriver instance;
     private static boolean initFailed;
 
+    // What became of the attempt to bring CNSDK up, kept as state and not only written to
+    // the log. By the time anyone notices there is no 3D and presses the report button, the
+    // init lines have long been pushed out of the log buffer by the stream's own chatter:
+    // the first report back from a Lume Pad 2 panel carried the last fifty seconds and not
+    // one of them. These say the same thing, and they survive.
+    private static volatile String initNote = "not attempted (no stream has started yet)";
+    private static volatile String trackerNote = "not started";
+    private static volatile String cameraNote = "not looked at";
+
     private final LeiaSDK sdk;
     private InterlacedSurfaceView view;
     // Held weakly: the driver outlives nothing, but it is reached from SDK callbacks that do
@@ -62,6 +71,7 @@ public final class PanelDriver {
     private static final android.os.Handler mainHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
     private static final String PREF_ASKED_BRIGHTNESS = "leia_asked_brightness_permission";
+    private static final int CAMERA_REQUEST = 0x1EA;
     private Object conversionEngine;
     private Surface conversionInput;
     private boolean ready;
@@ -111,6 +121,8 @@ public final class PanelDriver {
         }
 
         Log.i(TAG, "Bringing up CNSDK for the panel");
+        initNote = "started, nothing back from CNSDK yet";
+        askForCamera(context);
         reportConversionEngine(context);
         try {
             LeiaSDK sdk = LeiaSDK.getInstance();
@@ -142,30 +154,36 @@ public final class PanelDriver {
                     @Override
                     public void didInitialize(LeiaSDK initialised) {
                         Log.i(TAG, "Leia lightfield panel ready");
+                        initNote = "panel ready (CNSDK initialised)";
                         onInitialised(initialised);
                     }
 
                     // CNSDK 0.8 added a licence check. It is off unless InitArgs asks for it,
                     // which this does not, but if it ever refuses the panel will simply stay
                     // flat, so say so where it can be seen.
-                    @Override
+                    // No @Override: 0.6's delegate has no such method, and this file is
+                    // built against both lines. It is still the override on 0.8 and 0.10.
                     public void invalidLicense(LeiaSDK sdk, String reason) {
                         Log.e(TAG, "CNSDK refused its licence: " + reason);
+                        initNote = "licence refused: " + reason;
                     }
 
                     @Override
                     public void onFaceTrackingStarted(LeiaSDK sdk) {
                         Log.i(TAG, "Face tracking started");
+                        trackerNote = "started";
                     }
 
                     @Override
                     public void onFaceTrackingStopped(LeiaSDK sdk) {
                         Log.i(TAG, "Face tracking stopped");
+                        trackerNote = "stopped";
                     }
 
                     @Override
                     public void onFaceTrackingFatalError(LeiaSDK sdk) {
                         Log.w(TAG, "Face tracking hit a fatal error; depth will not follow the viewer");
+                        trackerNote = "fatal error -- the weave cannot follow the viewer";
                     }
                 };
 
@@ -174,6 +192,10 @@ public final class PanelDriver {
 
             if (sdk == null) {
                 Log.w(TAG, "createSDK returned null; this is probably not a Leia panel");
+                initNote = "createSDK returned null -- CNSDK did not take this device for a"
+                        + " panel it can drive. On the 0.8 and 0.10 lines the core is loaded"
+                        + " from the device's own com.leialoft.display.config, so a device"
+                        + " carrying an older line has nothing for this build to load.";
                 initFailed = true;
                 return null;
             }
@@ -182,6 +204,9 @@ public final class PanelDriver {
             // the SDK is still starting up. Anything asked of it before didInitialize
             // arrives is held back by pendingState().
             instance = new PanelDriver(sdk);
+            if (initNote.startsWith("started")) {
+                initNote = "CNSDK created, waiting for the panel to report ready";
+            }
             appContext = context.getApplicationContext();
             if (context instanceof Activity) {
                 instance.activityRef = new java.lang.ref.WeakReference<>((Activity) context);
@@ -189,6 +214,7 @@ public final class PanelDriver {
             return instance;
         } catch (Throwable t) {
             Log.w(TAG, "Failed to bring up CNSDK", t);
+            initNote = "init failed: " + t;
             initFailed = true;
             return null;
         }
@@ -242,6 +268,99 @@ public final class PanelDriver {
     }
 
     /**
+     * The panel's per-eye resolution, or null when it will not say. Read without naming the
+     * type: CNSDK 0.6 hands this out as the field {@code Config.viewResolution} and 0.8
+     * renamed it to {@code getViewResolution()}, and this file is built against both lines.
+     */
+    private static int[] perEyeResolution(Object config) {
+        if (config == null) {
+            return null;
+        }
+        Object vector = null;
+        try {
+            vector = config.getClass().getMethod("getViewResolution").invoke(config);
+        } catch (Throwable ignored) {
+            try {
+                vector = config.getClass().getField("viewResolution").get(config);
+            } catch (Throwable alsoIgnored) {
+                return null;
+            }
+        }
+        if (vector == null) {
+            return null;
+        }
+        try {
+            int x = ((Number) vector.getClass().getField("x").get(vector)).intValue();
+            int y = ((Number) vector.getClass().getField("y").get(vector)).intValue();
+            return x > 0 && y > 0 ? new int[]{x, y} : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * CNSDK is asked to check the camera grant for itself ({@code
+     * requiresFaceTrackingPermissionCheck}), and on the panel this was written against its
+     * own prompt appeared and that was enough. It is not enough everywhere: where the prompt
+     * never comes up, face tracking has no camera and the panel can stay flat with nothing
+     * said on screen. So the grant is read here too -- the report carries the answer -- and
+     * asked for plainly when it is missing.
+     */
+    private static void askForCamera(Context context) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT < 23) {
+                cameraNote = "granted at install time (Android 5)";
+                return;
+            }
+            boolean granted = context.checkSelfPermission(android.Manifest.permission.CAMERA)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (granted) {
+                cameraNote = "granted";
+                return;
+            }
+            cameraNote = "NOT granted -- face tracking has no camera";
+            if (context instanceof Activity) {
+                Log.w(TAG, "The camera grant is missing; asking for it before CNSDK starts");
+                ((Activity) context).requestPermissions(
+                        new String[]{android.Manifest.permission.CAMERA}, CAMERA_REQUEST);
+                cameraNote = "NOT granted -- just asked for it, so 3D needs another go";
+            }
+        } catch (Throwable t) {
+            cameraNote = "could not be read: " + t;
+        }
+    }
+
+    /**
+     * A few lines for the debug report. The first one answers the only question that
+     * matters: is this app driving the panel, or weaving for itself with the panel's 3D
+     * backlight switched off.
+     */
+    public static String status() {
+        PanelDriver driver = instance;
+        StringBuilder out = new StringBuilder();
+        out.append("  driver       : ").append(driver == null
+                ? "none -- nothing is driving the panel, so its 3D backlight stays off"
+                : "live").append('\n');
+        out.append("  cnsdk init   : ").append(initNote).append('\n');
+        out.append("  camera grant : ").append(cameraNote).append('\n');
+        out.append("  face tracker : ").append(trackerNote).append('\n');
+        if (driver != null) {
+            out.append("  panel ready  : ").append(driver.ready).append('\n');
+            out.append("  3d enabled   : ").append(driver.enabled).append('\n');
+            out.append("  stream frame : ").append(driver.sourceWidth).append('x')
+                    .append(driver.sourceHeight)
+                    .append(driver.sideBySide ? " (two eyes side by side)" : " (one view)")
+                    .append('\n');
+            out.append("  weave view   : ")
+                    .append(driver.view == null ? "not created" : "created").append('\n');
+            out.append("  converter    : ")
+                    .append(driver.conversionEngine == null ? "not in use" : "running")
+                    .append('\n');
+        }
+        return out.toString();
+    }
+
+    /**
      * Trims a single view down to what the panel can resolve per eye.
      *
      * The converter's cost follows the size it is handed, and this panel reports 1920x1200 as
@@ -254,11 +373,10 @@ public final class PanelDriver {
     private int[] limitToViewResolution(int width, int height) {
         try {
             if (sdk != null) {
-                com.leia.sdk.Config config = sdk.getConfig();
-                com.leia.core.Vector2i perEye = config == null ? null : config.getViewResolution();
-                if (perEye != null && perEye.x > 0 && perEye.y > 0 && width > perEye.x) {
-                    int limited = (int) Math.round(height * (double) perEye.x / width);
-                    return new int[]{perEye.x, limited};
+                int[] perEye = perEyeResolution(sdk.getConfig());
+                if (perEye != null && width > perEye[0]) {
+                    int limited = (int) Math.round(height * (double) perEye[0] / width);
+                    return new int[]{perEye[0], limited};
                 }
             }
         } catch (Throwable t) {

@@ -125,6 +125,29 @@ android {
             applicationIdSuffix ".leia.redmagic"
         }
 
+        // nubia Pad 3D, first generation (2023). The same gen-2 Leia lightfield panel as the
+        // Lume Pad 2, built and sold by nubia: the device reports itself as Leia Inc LPD-20W
+        // with the firmware product LumePadGen2_NB. Java, manifest and res are leiaLumepad's
+        // (sourceSets below) -- what makes it a flavour of its own is the CNSDK line the
+        // device runs.
+        //
+        // A debug report from one (2026-12-01) reads: display.config 0.1.0283, headtracking
+        // 0.6.169, media.service 0.4.9 -- the 0.6 line, where the Lume Pad 2 has 0.8.20
+        // throughout. That matters because the 0.8 and 0.10 connectors are loaders: the core
+        // is taken from the device's own com.leialoft.display.config at runtime. On this
+        // device there is no 0.8 core to load, createSDK hands back null, and the app falls
+        // back to weaving for itself with the panel's 3D backlight off -- which is exactly
+        // what that report showed. So this flavour carries the older 0.6.200 connector,
+        // which brings its own core and its 17 shaders inside the APK and reads nothing off
+        // the device. Same no-redistribution rule as the other two.
+        nubia1 {
+            dimension "panel"
+            buildConfigField "boolean", "LEIA_BUILD", "true"
+            // Same panel as the Lume Pad 2, so the same brightness behaviour in 3D.
+            buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "true"
+            applicationIdSuffix ".leia.nubia1"
+        }
+
         // First-generation Lume Pad (LPD-10W, 2021) — a Leia lightfield panel, but from
         // before CNSDK and quite a different thing. Its diffractive backlight is not
         // steered: four views sit in fixed directions and nothing tracks the viewer, so the
@@ -159,6 +182,13 @@ android {
         // API, identical PanelDriver/LeiaMediaSDK glue) — only the compiled connector
         // (app/libs/<device>, app/src/<flavor>/jniLibs, .../assets/cnsdk.version) differs.
         leiaRedmagic {
+            java.srcDirs += ['src/leiaLumepad/java']
+            manifest.srcFile 'src/leiaLumepad/AndroidManifest.xml'
+            res.srcDirs += ['src/leiaLumepad/res']
+        }
+
+        // Same again for the nubia Pad 3D: only the connector and its shaders differ.
+        nubia1 {
             java.srcDirs += ['src/leiaLumepad/java']
             manifest.srcFile 'src/leiaLumepad/AndroidManifest.xml'
             res.srcDirs += ['src/leiaLumepad/res']
@@ -310,6 +340,7 @@ dependencies {
     // (see the leiaRedmagic flavour comment above) and the connectors are not interchangeable.
     leiaLumepadImplementation fileTree(dir: 'libs', include: ['leia-cnsdk*.jar'])
     leiaRedmagicImplementation fileTree(dir: 'libs/redmagic', include: ['leia-cnsdk*.jar'])
+    nubia1Implementation fileTree(dir: 'libs/nubia1', include: ['leia-cnsdk*.jar'])
     // First-generation Lume Pad: the 3D backlight only. This one IS published -- Leia's
     // gradle-release repository is open (unlike the gradle-dev one CNSDK sits in), and the
     // AAR is a 55 KB shim over the device's own com.leia.android.lights library. Same

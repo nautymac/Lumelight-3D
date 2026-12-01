@@ -67,6 +67,12 @@ public final class PanelDriver {
     // thing, so there is one of these per process.
     private static PanelDriver instance;
 
+    // Everything below is also kept as state, not only logged: a tester's debug report
+    // arrives long after these lines have been pushed out of the log buffer, and on this
+    // panel the numbers are the whole point -- the view count and the alignment offset are
+    // what the weave has to be built from.
+    private static volatile String panelNote = "not looked at yet";
+
     private final Context appContext;
     private WeakReference<Activity> activityRef = new WeakReference<>(null);
 
@@ -92,6 +98,33 @@ public final class PanelDriver {
         this.manager = manager;
     }
 
+    /**
+     * A few lines for the debug report, in the same shape as the Lume Pad 2 driver's. The
+     * panel line is the one worth having: whoever reads it can work out the weave from it.
+     */
+    public static String status() {
+        PanelDriver driver = instance;
+        StringBuilder out = new StringBuilder();
+        out.append("  driver       : ").append(driver == null
+                ? "not asked for yet"
+                : (driver.manager == null
+                        ? "no Leia panel here -- the 3D backlight cannot be switched on"
+                        : "live")).append('\n');
+        out.append("  panel        : ").append(panelNote).append('\n');
+        if (driver != null) {
+            out.append("  3d wanted    : ").append(driver.threeD).append('\n');
+            out.append("  backlight    : ").append(driver.backlightOn ? "on" : "off").append('\n');
+            out.append("  stream frame : ").append(driver.sourceWidth).append('x')
+                    .append(driver.sourceHeight)
+                    .append(driver.sbsContent ? " (two eyes side by side)" : " (one view)")
+                    .append('\n');
+            out.append("  views across : ").append(driver.viewsAcross).append('\n');
+            out.append("  weave view   : ")
+                    .append(driver.view == null ? "not created" : "created").append('\n');
+        }
+        return out.toString();
+    }
+
     public static synchronized PanelDriver get(Context context) {
         if (instance == null) {
             LeiaDisplayManager manager = null;
@@ -100,6 +133,8 @@ public final class PanelDriver {
             } catch (Throwable t) {
                 // No com.leia.android.lights on this device: not a Leia panel.
                 Log.i(TAG, "No Leia display manager here: " + t);
+                panelNote = "no Leia display manager -- com.leia.android.lights is not on"
+                        + " this device, so it is not a first-generation Leia panel: " + t;
             }
             instance = new PanelDriver(context, manager);
             instance.describePanel();
@@ -120,26 +155,31 @@ public final class PanelDriver {
         if (manager == null) {
             return;
         }
+        panelNote = "a Leia display manager is here, but it said nothing about the panel";
         try {
             Log.i(TAG, "Leia platform version: " + manager.getPlatformVersion());
             DisplayConfig config = manager.getDisplayConfig();
             if (config == null) {
                 Log.w(TAG, "The panel returned no display config; assuming 4 views across");
+                panelNote = "no display config from the panel; assuming 4 views across";
                 return;
             }
-            Log.i(TAG, "Panel: views " + config.getNumViews()
+            String described = "views " + config.getNumViews()
                     + ", panel " + config.getPanelResolution()
                     + ", per eye " + config.getViewResolution()
                     + ", dot pitch " + config.getDotPitchInMm()
                     + ", alignment " + config.getAlignmentOffset()
                     + ", disparity " + config.getSystemDisparity()
-                    + ", size mm " + config.getDisplaySizeInMm());
+                    + ", size mm " + config.getDisplaySizeInMm();
+            Log.i(TAG, "Panel: " + described);
+            panelNote = described;
             Integer across = config.getNumViews() == null ? null : config.getNumViews().x;
             if (across != null && across >= 2) {
                 viewsAcross = across;
             }
         } catch (Throwable t) {
             Log.w(TAG, "Could not read the panel's display config", t);
+            panelNote = "could not read the display config: " + t;
         }
     }
 

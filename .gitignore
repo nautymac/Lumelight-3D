@@ -57,8 +57,10 @@ build*.log
 # covered by the jniLibs rule above.
 app/libs/leia-cnsdk*.jar
 app/libs/redmagic/
+app/libs/nubia1/
 app/libs/*.bak
 app/src/leiaLumepad/assets/
 app/src/leiaRedmagic/assets/
+app/src/nubia1/assets/
 # Pinned debug signing key (see app/build.gradle). Copied in from the backup, never committed.
 signing/

@@ -494,3 +494,33 @@ adb shell run-as <pkg> cat shared_prefs/<pkg>_preferences.xml
 ```
 
 스크린샷으로 위빙 여부를 판별할 수 있다. **위빙 중이면 시차만큼 어긋난 상이 겹쳐 보이고, 단일 뷰만 나가면 깨끗하게 찍힌다.** 깊이감 자체는 눈으로만 판단된다.
+
+## 11. 같은 패널, 다른 CNSDK 라인 — nubia Pad 3D 1세대 (2026-12-01)
+
+테스터 기기에서 1.3.x 가 3D를 아예 못 켠다는 보고가 왔다. 디버그 리포트가 원인을 짚어 줬다.
+
+```
+device   : Leia Inc LPD-20W  (LumePad/LumePadGen2_NB)
+com.leia.headtrackingservice : 0.6.169
+com.leialoft.display.config  : 0.1.0283
+com.leiainc.media.service    : 0.4.9
+```
+
+기기는 **Lume Pad 2 와 같은 2세대 패널**(nubia가 만들어 파는 쪽, 펌웨어 제품명 `LumePadGen2_NB`)인데,
+**시스템 Leia 스택이 0.6 라인**이다. Lume Pad 2 는 세 개가 모두 0.8.20 이다.
+
+3-1절이 그대로 걸린다. 0.8·0.10 연결부는 로더일 뿐이고 **코어를 기기의 `com.leialoft.display.config`
+에서 불러온다.** 이 기기에는 불러올 0.8 코어가 없으니 `createSDK`가 null을 돌려주고(4-2절),
+앱은 패널을 못 몰아 스스로 위빙하는 쪽으로 떨어진다 — 3D 백라이트는 끝까지 안 켜진다. 같은 기기에서
+**Lume Pad 1 빌드는 백라이트를 켰다**(위빙만 틀림). 구형 `com.leia.android.lights` 경로는 살아 있다는 뜻이다.
+
+그래서 이 기기는 **0.6.200 연결부**를 쓰는 `nubia1` 플레이버로 분리했다. 0.6.200 은 분리 이전 버전이라
+**SDK 코어와 셰이더 17개를 APK 안에 들고 있고 기기에서 아무것도 읽지 않는다** — 기기 스택이 0.8 보다
+낮아도 동작할 수 있는 유일한 연결부다. API 차이는 두 군데뿐이고, 한 소스로 양쪽을 다 빌드한다:
+
+- `LeiaSDK.Delegate.invalidLicense` 는 0.8 부터다 → `@Override` 를 떼면 0.6 에서도 컴파일된다.
+- `Config.viewResolution` 은 0.6 에서 필드, 0.8 에서 `getViewResolution()` → 리플렉션 한 군데(`perEyeResolution`).
+
+리포트 쪽도 같이 고쳤다. 판정에 필요한 초기화 로그는 **리포트를 누를 때쯤 이미 버퍼에서 밀려나 있다**
+(첫 리포트에 마지막 50초만 들어왔다). 그래서 `PanelDriver` 가 초기화 결과를 **상태로 기억**하고
+(`status()` → 리포트의 `-- panel driver --`), 로그는 꼬리를 거르는 대신 **태그로 직접 요청**한다.
