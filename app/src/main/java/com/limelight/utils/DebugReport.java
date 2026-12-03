@@ -8,7 +8,11 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -28,21 +32,29 @@ import com.limelight.BuildConfig;
 import com.limelight.R;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 /**
  * One button that answers "it doesn't work" with something to read.
@@ -96,6 +108,45 @@ public final class DebugReport {
             "LeiaMediaSDK", "LeiaDisplayManager", "leia", "Leia", "leiaSDK", "CNSDK",
             "Core", "Core-Loader", "serv", "HTS-Client", "HTS-Server",
     };
+
+    /**
+     * The panel's 3D is built on these, most important first. The nubia unit answers to the
+     * same model name as a Lume Pad 2 and carries a different generation of them, which is
+     * why the versions alone were not enough: a connector has to be built against what is
+     * actually on the device, so the report brings the stack itself back.
+     */
+    private static final String[] PANEL_PACKAGES = {
+            "com.leialoft.display.config",
+            "com.leia.headtrackingservice",
+            "com.leiainc.media.service",
+    };
+
+    /** Where a file of the panel's may sit outside any app. */
+    private static final String[] SYSTEM_DIRS = {
+            "/system/framework", "/system/etc/permissions", "/system/etc/sysconfig",
+            "/system/etc", "/system/lib64", "/system/lib", "/system/vendor/lib64",
+            "/vendor/lib64", "/vendor/lib", "/vendor/etc", "/vendor/etc/permissions",
+            "/odm/etc", "/odm/etc/permissions", "/odm/lib64",
+            "/product/etc/permissions", "/system_ext/etc/permissions",
+            "/data/local/tmp", "/sdcard", "/sdcard/Android/data",
+    };
+
+    /**
+     * The inventory stops here whatever is left, so nobody is left waiting on a black
+     * screen. Hashing stops at half of it; the listing and the gathering at all of it.
+     */
+    private static final long HARVEST_BUDGET_MS = 60000L;
+    /** And the bundle never grows past what a tablet can send. */
+    private static final long HARVEST_BYTES = 200L * 1024 * 1024;
+    /** A hash of something bigger than this is not worth the wait. */
+    private static final long HASH_LIMIT = 96L * 1024 * 1024;
+    /** Entries listed per app, and property lines, before the listing is cut short. */
+    private static final int ENTRY_LINES = 400;
+    private static final int PROP_LINES = 120;
+
+    /** While one report is being built: when the inventory and the hashing must be done. */
+    private static long inventoryDeadline;
+    private static long hashDeadline;
 
     private static final int PANEL_CHARS = 12000;
     private static final int FILTERED_CHARS = 24000;
@@ -178,18 +229,28 @@ public final class DebugReport {
         new Thread(() -> {
             String report;
             File file = null;
+            File bundle = null;
             String downloadName = null;
+            String bundleName = null;
             try {
-                report = collect(app);
-                String name = "lumelight-debug-"
-                        + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date())
-                        + ".txt";
+                String when = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+                        .format(new Date());
+                Harvest harvest = new Harvest();
+                harvest.zipName = "lumelight-leia-" + when + ".zip";
+                report = collect(app, harvest);
+                // The zip carries the report too, and the report ends with what the zip holds.
+                report += writeHarvest(app, harvest, report);
+                bundle = harvest.zip;
+                String name = "lumelight-debug-" + when + ".txt";
                 File dir = new File(app.getCacheDir(), "reports");
                 //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
                 file = new File(dir, name);
                 writeText(file, report);
                 downloadName = copyToDownloads(app, name, report);
+                if (bundle != null) {
+                    bundleName = copyFileToDownloads(app, harvest.zipName, bundle);
+                }
             } catch (Throwable error) {
                 Log.e(TAG, "Could not build the report", error);
                 report = null;
@@ -197,7 +258,9 @@ public final class DebugReport {
 
             final String finalReport = report;
             final File finalFile = file;
+            final File finalBundle = bundle;
             final String finalDownload = downloadName;
+            final String finalBundleName = bundleName;
             main.post(() -> {
                 if (activity.isFinishing() || activity.isDestroyed()) {
                     return;
@@ -207,16 +270,20 @@ public final class DebugReport {
                     return;
                 }
                 clearPendingCrash(activity);
-                offer(activity, finalReport, finalFile, finalDownload);
+                offer(activity, finalReport, finalFile, finalBundle, finalDownload,
+                        finalBundleName);
             });
         }, "debug-report").start();
     }
 
     private static void offer(final Activity activity, final String report, final File file,
-                              String downloadName) {
+                              final File bundle, String downloadName, String bundleName) {
         String where = downloadName != null
                 ? Environment.DIRECTORY_DOWNLOADS + "/" + downloadName
                 : activity.getString(R.string.debug_report_saved_in_app);
+        if (bundleName != null) {
+            where = where + "\n" + Environment.DIRECTORY_DOWNLOADS + "/" + bundleName;
+        }
 
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.debug_report_dialog_title)
@@ -225,13 +292,13 @@ public final class DebugReport {
                         (d, which) -> openIssue(activity, report));
         if (BuildConfig.REPORT_EMAIL.isEmpty()) {
             dialog.setNeutralButton(R.string.debug_report_share,
-                    (d, which) -> shareFile(activity, file));
+                    (d, which) -> shareFile(activity, file, bundle));
             dialog.setNegativeButton(R.string.debug_report_close, null);
         } else {
             dialog.setNeutralButton(R.string.debug_report_mail,
-                    (d, which) -> sendMail(activity, file, report));
+                    (d, which) -> sendMail(activity, file, bundle, report));
             dialog.setNegativeButton(R.string.debug_report_share,
-                    (d, which) -> shareFile(activity, file));
+                    (d, which) -> shareFile(activity, file, bundle));
         }
         dialog.show();
     }
@@ -242,26 +309,20 @@ public final class DebugReport {
      * the tester's own account, so no server of ours is involved -- and a device with no mail
      * account set up has nothing to open, which is what the other two paths are for.
      */
-    private static void sendMail(Activity activity, File file, String report) {
-        Intent mail = new Intent(Intent.ACTION_SEND);
+    private static void sendMail(Activity activity, File file, File bundle, String report) {
+        List<File> files = present(file, bundle);
+        Intent mail = new Intent(files.size() > 1
+                ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
         mail.putExtra(Intent.EXTRA_EMAIL, new String[]{BuildConfig.REPORT_EMAIL});
         mail.putExtra(Intent.EXTRA_SUBJECT, issueTitle());
         mail.putExtra(Intent.EXTRA_TEXT, mailBody(report));
-        if (file != null && file.exists()) {
-            try {
-                Uri uri = FileProvider.getUriForFile(activity,
-                        activity.getPackageName() + ".fileprovider", file);
-                mail.putExtra(Intent.EXTRA_STREAM, uri);
-                mail.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Throwable error) {
-                // The body still carries what the device and the build are.
-                Log.w(TAG, "Could not attach the report", error);
-            }
-        }
+        attach(activity, mail, files);
 
         // message/rfc822 keeps the chooser to mail apps. Not every device has one that
-        // claims it, so plain text is the second try.
-        String[] types = {"message/rfc822", "text/plain"};
+        // claims it, so something wider is the second try.
+        String[] types = files.size() > 1
+                ? new String[]{"message/rfc822", "*/*"}
+                : new String[]{"message/rfc822", "text/plain"};
         for (String type : types) {
             mail.setType(type);
             try {
@@ -299,19 +360,18 @@ public final class DebugReport {
         }
     }
 
-    private static void shareFile(Activity activity, File file) {
-        if (file == null || !file.exists()) {
+    private static void shareFile(Activity activity, File file, File bundle) {
+        List<File> files = present(file, bundle);
+        if (files.isEmpty()) {
             Toast.makeText(activity, R.string.debug_report_failed, Toast.LENGTH_LONG).show();
             return;
         }
         try {
-            Uri uri = FileProvider.getUriForFile(activity,
-                    activity.getPackageName() + ".fileprovider", file);
-            Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType("text/plain");
+            Intent send = new Intent(files.size() > 1
+                    ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
+            send.setType(files.size() > 1 ? "*/*" : "text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, issueTitle());
-            send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            attach(activity, send, files);
             activity.startActivity(Intent.createChooser(send,
                     activity.getString(R.string.debug_report_share)));
         } catch (Throwable error) {
@@ -324,6 +384,14 @@ public final class DebugReport {
 
     /** The whole report, as it goes into the file. */
     public static String collect(Context context) {
+        return collect(context, null);
+    }
+
+    /**
+     * The whole report. Given a {@code harvest}, the device's Leia stack is listed in full
+     * and its readable parts are lined up to travel in a zip beside the report.
+     */
+    public static String collect(Context context, Harvest harvest) {
         StringBuilder out = new StringBuilder(64 * 1024);
         out.append("== Lumelight 3D debug report ==\n");
         out.append("when     : ").append(now()).append('\n');
@@ -348,6 +416,8 @@ public final class DebugReport {
 
         out.append("-- panel driver --\n").append(PanelDriver.status()).append('\n');
         out.append("-- panel system apps --\n").append(panelApps(context)).append('\n');
+        out.append("-- leia stack --\n").append(leiaStack(context, harvest)).append('\n');
+        out.append("-- cameras --\n").append(cameras(context)).append('\n');
         out.append("-- permissions --\n").append(permissions(context)).append('\n');
         out.append("-- settings --\n").append(settings(context)).append('\n');
 
@@ -433,6 +503,517 @@ public final class DebugReport {
             // Not worth a line of its own.
         }
         return out.toString();
+    }
+
+    // ------------------------------------------------------- the panel's own stack
+
+    /**
+     * Everything the device carries of the panel's software, listed and then copied into one
+     * zip, so that a connector can be built against what is really there rather than against
+     * what the model name suggests. Bounded in time and in size, and it says what it left out.
+     */
+    public static final class Harvest {
+        /** Per file: name in the zip, a file to read, an apk to read from, the entry in it. */
+        private final List<String[]> items = new ArrayList<>();
+        private final long started = System.currentTimeMillis();
+        private String zipName = "";
+        private File zip;
+        private long bytes;
+        private int skipped;
+
+        private boolean outOfTime() {
+            return System.currentTimeMillis() - started > HARVEST_BUDGET_MS;
+        }
+
+        private void add(String name, String path, String apk, String entry, long size) {
+            long length = Math.max(0L, size);
+            if (bytes + length > HARVEST_BYTES || outOfTime()) {
+                skipped++;
+                return;
+            }
+            items.add(new String[]{name, path, apk, entry});
+            bytes += length;
+        }
+    }
+
+    /** The listing. Gathering happens at the same time when a harvest is given. */
+    private static String leiaStack(Context context, Harvest harvest) {
+        long began = System.currentTimeMillis();
+        hashDeadline = began + HARVEST_BUDGET_MS / 2;
+        inventoryDeadline = began + HARVEST_BUDGET_MS;
+        StringBuilder out = new StringBuilder(16 * 1024);
+
+        List<String> names = new ArrayList<>();
+        for (String name : PANEL_PACKAGES) {
+            names.add(name);
+        }
+        try {
+            PackageManager pm = context.getPackageManager();
+            for (PackageInfo info : pm.getInstalledPackages(0)) {
+                if (info.packageName != null && !names.contains(info.packageName)
+                        && interesting(info.packageName)) {
+                    names.add(info.packageName);
+                }
+            }
+        } catch (Throwable error) {
+            out.append("  (the installed list is closed to this app: ").append(error).append(")\n");
+        }
+
+        for (String name : names) {
+            out.append(leiaPackage(context, name, harvest));
+        }
+        out.append(leiaFiles(harvest));
+        out.append(leiaProps());
+        out.append(packageList());
+
+        long took = System.currentTimeMillis() - began;
+        out.append("\n  [inventory]\n");
+        out.append("    apps      : ").append(names.size()).append('\n');
+        if (harvest != null) {
+            out.append("    gathering : ").append(harvest.items.size()).append(" files, ")
+                    .append(megabytes(harvest.bytes)).append('\n');
+            if (harvest.skipped > 0) {
+                out.append("    left out  : ").append(harvest.skipped)
+                        .append(" files, past the size or the time budget\n");
+            }
+        }
+        out.append("    listing   : ").append(seconds(took))
+                .append(" of the ").append(seconds(HARVEST_BUDGET_MS)).append(" allowed\n");
+        inventoryDeadline = 0;
+        hashDeadline = 0;
+        return out.toString();
+    }
+
+    /** One app of the panel's: what it is, where it sits, and what is inside it. */
+    private static String leiaPackage(Context context, String name, Harvest harvest) {
+        StringBuilder out = new StringBuilder();
+        out.append("\n  [").append(name).append("]\n");
+        PackageInfo info;
+        try {
+            info = context.getPackageManager().getPackageInfo(name, 0);
+        } catch (Throwable error) {
+            out.append("    not installed, or hidden from this app\n");
+            return out.toString();
+        }
+        out.append("    version   : ").append(info.versionName)
+                .append(" (").append(info.versionCode).append(")\n");
+        ApplicationInfo app = info.applicationInfo;
+        if (app == null) {
+            out.append("    (the system gave no application info)\n");
+            return out.toString();
+        }
+        out.append("    state     : ").append(app.enabled ? "enabled" : "DISABLED")
+                .append((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? ", system" : ", installed")
+                .append(", targetSdk ").append(app.targetSdkVersion)
+                .append(", uid ").append(app.uid).append('\n');
+        out.append("    dates     : first ").append(stamp(info.firstInstallTime))
+                .append(", updated ").append(stamp(info.lastUpdateTime)).append('\n');
+        out.append("    apk       : ").append(fileLine(app.sourceDir)).append('\n');
+        if (app.splitSourceDirs != null) {
+            for (String split : app.splitSourceDirs) {
+                out.append("    split     : ").append(fileLine(split)).append('\n');
+            }
+        }
+        out.append("    native    : ").append(app.nativeLibraryDir).append('\n');
+        out.append(nativeLibs(app.nativeLibraryDir, name, harvest));
+        out.append(apkEntries(app.sourceDir, name, harvest));
+        return out.toString();
+    }
+
+    /** Size and short hash of one file, or why it could not be read. */
+    private static String fileLine(String path) {
+        if (path == null) {
+            return "(none)";
+        }
+        File file = new File(path);
+        if (!file.exists()) {
+            return path + "  (not there)";
+        }
+        if (!file.canRead()) {
+            return path + "  " + file.length() + " bytes  NOT readable by this app";
+        }
+        return path + "  " + file.length() + " bytes  sha256 " + sha256(file);
+    }
+
+    /** Enough of a hash to tell two devices' copies apart without sending both. */
+    private static String sha256(File file) {
+        if (file.length() > HASH_LIMIT) {
+            return "(not hashed, too big)";
+        }
+        if (hashDeadline > 0 && System.currentTimeMillis() > hashDeadline) {
+            return "(not hashed, out of time)";
+        }
+        InputStream in = null;
+        try {
+            in = new FileInputStream(file);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                digest.update(buffer, 0, read);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte one : digest.digest()) {
+                hex.append(String.format(Locale.US, "%02x", one));
+            }
+            return hex.substring(0, 16);
+        } catch (Throwable error) {
+            return "(" + error.getClass().getSimpleName() + ")";
+        } finally {
+            closeQuietly(in);
+        }
+    }
+
+    /** The .so files the installer unpacked, which is where a core usually ends up. */
+    private static String nativeLibs(String dir, String pkg, Harvest harvest) {
+        if (dir == null) {
+            return "";
+        }
+        File[] files;
+        try {
+            files = new File(dir).listFiles();
+        } catch (Throwable error) {
+            files = null;
+        }
+        if (files == null) {
+            return "    native so : (the folder cannot be listed from here)\n";
+        }
+        StringBuilder out = new StringBuilder();
+        for (File file : files) {
+            out.append("    native so : ").append(file.getName()).append("  ")
+                    .append(file.length()).append(" bytes  ")
+                    .append(file.canRead() ? "sha256 " + sha256(file) : "NOT readable")
+                    .append('\n');
+            if (harvest != null && file.isFile() && file.canRead()) {
+                harvest.add(pkg + "/native/" + file.getName(), file.getAbsolutePath(),
+                        null, null, file.length());
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * What is inside the apk: the native libraries, the assets -- shaders, calibration,
+     * models -- and the dex, which together are the whole of what a connector talks to. The
+     * converter's own models are listed but not gathered; they are hundreds of megabytes and
+     * no use here.
+     */
+    private static String apkEntries(String path, String pkg, Harvest harvest) {
+        if (path == null) {
+            return "";
+        }
+        File apk = new File(path);
+        if (!apk.canRead()) {
+            return "    entries   : (the apk is not readable by this app)\n";
+        }
+        boolean wantAssets = !pkg.contains("media.service");
+        StringBuilder lines = new StringBuilder();
+        int found = 0;
+        int printed = 0;
+        int taken = 0;
+        ZipFile zip = null;
+        try {
+            zip = new ZipFile(apk);
+            Enumeration<? extends ZipEntry> all = zip.entries();
+            while (all.hasMoreElements()) {
+                ZipEntry entry = all.nextElement();
+                String name = entry.getName();
+                boolean lib = name.startsWith("lib/");
+                boolean asset = name.startsWith("assets/");
+                boolean dex = name.startsWith("classes") && name.endsWith(".dex");
+                boolean so = name.endsWith(".so");
+                if (!lib && !asset && !dex && !so) {
+                    continue;
+                }
+                found++;
+                if (printed < ENTRY_LINES) {
+                    lines.append("      ").append(name).append("  ").append(entry.getSize())
+                            .append(" bytes  crc ").append(Long.toHexString(entry.getCrc()))
+                            .append('\n');
+                    printed++;
+                }
+                if (harvest != null && (lib || dex || so || (asset && wantAssets))) {
+                    harvest.add(pkg + "/" + name, null, path, name, entry.getSize());
+                    taken++;
+                }
+                if (inventoryDeadline > 0 && System.currentTimeMillis() > inventoryDeadline) {
+                    lines.append("      (out of time here)\n");
+                    break;
+                }
+            }
+        } catch (Throwable error) {
+            lines.append("      (").append(error).append(")\n");
+        } finally {
+            closeQuietly(zip);
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("    entries   : ").append(found).append(" of interest, ")
+                .append(taken).append(" into the zip");
+        if (printed < found) {
+            out.append(", the first ").append(printed).append(" listed");
+        }
+        out.append('\n').append(lines);
+        return out.toString();
+    }
+
+    /** Files of the panel's that live outside any app: a framework jar, its permission file. */
+    private static String leiaFiles(Harvest harvest) {
+        StringBuilder out = new StringBuilder("\n  [outside the apps]\n");
+        int found = 0;
+        for (String dir : SYSTEM_DIRS) {
+            File[] files;
+            try {
+                files = new File(dir).listFiles();
+            } catch (Throwable error) {
+                files = null;
+            }
+            if (files == null) {
+                continue;
+            }
+            for (File file : files) {
+                if (!interesting(file.getName())) {
+                    continue;
+                }
+                found++;
+                out.append("    ").append(file.getAbsolutePath()).append("  ")
+                        .append(file.length()).append(" bytes  ")
+                        .append(file.canRead() ? "readable" : "NOT readable").append('\n');
+                if (harvest != null && file.isFile() && file.canRead()) {
+                    harvest.add("device" + file.getAbsolutePath(), file.getAbsolutePath(),
+                            null, null, file.length());
+                }
+            }
+        }
+        if (found == 0) {
+            out.append("    (nothing named for the panel where this app may look)\n");
+        }
+        return out.toString();
+    }
+
+    /** A ROM says here which panel it was built for, and which runtime goes with it. */
+    private static String leiaProps() {
+        StringBuilder out = new StringBuilder("\n  [properties]\n");
+        String text = exec("getprop");
+        if (text == null) {
+            out.append("    (getprop is not reachable from here)\n");
+            return out.toString();
+        }
+        int found = 0;
+        for (String line : text.split("\n")) {
+            String lower = line.toLowerCase(Locale.US);
+            if (interesting(lower) || lower.contains("panel") || lower.contains("lenticular")
+                    || lower.contains("hologra") || lower.contains("stereo")
+                    || lower.contains("nubia")) {
+                out.append("    ").append(line.trim()).append('\n');
+                if (++found >= PROP_LINES) {
+                    out.append("    (cut here)\n");
+                    break;
+                }
+            }
+        }
+        if (found == 0) {
+            out.append("    (no property names the panel)\n");
+        }
+        return out.toString();
+    }
+
+    /** The package list as the shell sees it, for names this app's own query cannot reach. */
+    private static String packageList() {
+        StringBuilder out = new StringBuilder("\n  [the panel's packages, as pm lists them]\n");
+        String text = exec("pm", "list", "packages", "-f");
+        if (text == null || text.trim().isEmpty()) {
+            out.append("    (pm is not reachable from here)\n");
+            return out.toString();
+        }
+        int found = 0;
+        for (String line : text.split("\n")) {
+            if (interesting(line)) {
+                out.append("    ").append(line.trim()).append('\n');
+                found++;
+            }
+        }
+        if (found == 0) {
+            out.append("    (none, or the list came back empty)\n");
+        }
+        return out.toString();
+    }
+
+    /** Names worth following, whatever brand the device carries. */
+    private static boolean interesting(String name) {
+        String lower = name.toLowerCase(Locale.US);
+        return lower.contains("leia") || lower.contains("lume") || lower.contains("lightfield");
+    }
+
+    /**
+     * The tracker needs a camera, and on this panel it is not the one an app would pick. A
+     * short list here, or no front camera in it, is the tracking answer.
+     */
+    private static String cameras(Context context) {
+        StringBuilder out = new StringBuilder();
+        try {
+            CameraManager manager =
+                    (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+            if (manager == null) {
+                return "  (no camera service)\n";
+            }
+            String[] ids = manager.getCameraIdList();
+            out.append("  ids      : ").append(ids.length == 0 ? "(none)" : join(ids)).append('\n');
+            for (String id : ids) {
+                CameraCharacteristics about = manager.getCameraCharacteristics(id);
+                Integer facing = about.get(CameraCharacteristics.LENS_FACING);
+                out.append("  camera ").append(id).append(" : facing ")
+                        .append(facing == null ? "?" : facing.toString());
+                int[] caps = about.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+                if (caps != null) {
+                    out.append(", caps");
+                    for (int cap : caps) {
+                        out.append(' ').append(cap);
+                    }
+                }
+                out.append('\n');
+            }
+        } catch (Throwable error) {
+            out.append("  (").append(error).append(")\n");
+        }
+        return out.length() == 0 ? "  (nothing)\n" : out.toString();
+    }
+
+    /**
+     * One zip beside the report holding everything readable that was found, and the report
+     * itself inside it, so there is a single thing to attach. Returns the tail that goes at
+     * the end of the report.
+     */
+    private static String writeHarvest(Context context, Harvest harvest, String report) {
+        long began = System.currentTimeMillis();
+        StringBuilder tail = new StringBuilder("\n-- bundle --\n");
+        if (harvest == null || harvest.items.isEmpty()) {
+            tail.append("  nothing of the panel's was readable, so there is no zip\n");
+            return tail.toString();
+        }
+        File folder = new File(context.getCacheDir(), "reports");
+        //noinspection ResultOfMethodCallIgnored
+        folder.mkdirs();
+        prune(folder);
+        File out = new File(folder, harvest.zipName);
+        Map<String, ZipFile> apks = new TreeMap<>();
+        int written = 0;
+        int missed = 0;
+        long bytes = 0;
+        ZipOutputStream zip = null;
+        try {
+            zip = new ZipOutputStream(new FileOutputStream(out));
+            // Somebody is waiting on this, and a .so still halves at the fastest level.
+            zip.setLevel(1);
+            for (String[] item : harvest.items) {
+                InputStream in = null;
+                try {
+                    if (item[1] != null) {
+                        in = new FileInputStream(item[1]);
+                    } else {
+                        ZipFile apk = apks.get(item[2]);
+                        if (apk == null) {
+                            apk = new ZipFile(item[2]);
+                            apks.put(item[2], apk);
+                        }
+                        ZipEntry entry = apk.getEntry(item[3]);
+                        in = entry == null ? null : apk.getInputStream(entry);
+                    }
+                    if (in == null) {
+                        missed++;
+                        continue;
+                    }
+                    zip.putNextEntry(new ZipEntry(item[0]));
+                    bytes += copy(in, zip);
+                    zip.closeEntry();
+                    written++;
+                } catch (Throwable error) {
+                    missed++;
+                } finally {
+                    closeQuietly(in);
+                }
+            }
+            tail.append("  file     : ").append(harvest.zipName).append('\n');
+            tail.append("  holds    : this report, then ").append(written).append(" files, ")
+                    .append(megabytes(bytes)).append(" before packing\n");
+            if (missed > 0) {
+                tail.append("  unread   : ").append(missed).append(" files\n");
+            }
+            if (harvest.skipped > 0) {
+                tail.append("  left out : ").append(harvest.skipped).append(" files, past the ")
+                        .append(megabytes(HARVEST_BYTES)).append(" or ")
+                        .append(seconds(HARVEST_BUDGET_MS)).append(" budget\n");
+            }
+            tail.append("  packing  : ").append(seconds(System.currentTimeMillis() - began))
+                    .append('\n');
+            zip.putNextEntry(new ZipEntry("report.txt"));
+            zip.write((report + tail).getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not build the bundle", error);
+            tail.append("  (").append(error).append(")\n");
+        } finally {
+            closeQuietly(zip);
+            for (ZipFile apk : apks.values()) {
+                closeQuietly(apk);
+            }
+        }
+        if (out.exists() && out.length() > 0) {
+            harvest.zip = out;
+            tail.append("  packed   : ").append(megabytes(out.length())).append('\n');
+        }
+        return tail.toString();
+    }
+
+    /** Yesterday's bundles are megabytes each, and the cache is not the place for them. */
+    private static void prune(File folder) {
+        File[] old = folder.listFiles();
+        if (old == null) {
+            return;
+        }
+        long cutoff = System.currentTimeMillis() - 2L * 24 * 60 * 60 * 1000;
+        for (File file : old) {
+            if (file.getName().endsWith(".zip") && file.lastModified() < cutoff) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
+    private static long copy(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[64 * 1024];
+        long total = 0;
+        int read;
+        while ((read = in.read(buffer)) > 0) {
+            out.write(buffer, 0, read);
+            total += read;
+        }
+        return total;
+    }
+
+    private static String megabytes(long bytes) {
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private static String seconds(long millis) {
+        return String.format(Locale.US, "%.1f s", millis / 1000.0);
+    }
+
+    private static String stamp(long millis) {
+        if (millis <= 0) {
+            return "?";
+        }
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date(millis));
+    }
+
+    private static void closeQuietly(Closeable thing) {
+        if (thing == null) {
+            return;
+        }
+        try {
+            thing.close();
+        } catch (Throwable ignored) {
+            // Nothing can be done about it here.
+        }
     }
 
     private static String settings(Context context) {
@@ -647,6 +1228,72 @@ public final class DebugReport {
     }
 
     // ---------------------------------------------------------------- files
+
+    /** Of the report and the bundle, the ones that were actually written. */
+    private static List<File> present(File... candidates) {
+        List<File> files = new ArrayList<>();
+        for (File file : candidates) {
+            if (file != null && file.exists()) {
+                files.add(file);
+            }
+        }
+        return files;
+    }
+
+    /** Hands the files to whichever app is chosen, through this app's own file provider. */
+    private static void attach(Activity activity, Intent intent, List<File> files) {
+        if (files.isEmpty()) {
+            return;
+        }
+        try {
+            ArrayList<Uri> uris = new ArrayList<>();
+            for (File file : files) {
+                uris.add(FileProvider.getUriForFile(activity,
+                        activity.getPackageName() + ".fileprovider", file));
+            }
+            if (uris.size() > 1) {
+                intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            } else {
+                intent.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Throwable error) {
+            // The body still carries what the device and the build are.
+            Log.w(TAG, "Could not attach the report", error);
+        }
+    }
+
+    /** @return the file name under Download, or null when it could not be put there. */
+    private static String copyFileToDownloads(Context context, String name, File source) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return null;
+        }
+        InputStream in = null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            Uri target = context.getContentResolver()
+                    .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (target == null) {
+                return null;
+            }
+            in = new FileInputStream(source);
+            try (OutputStream stream = context.getContentResolver().openOutputStream(target)) {
+                if (stream == null) {
+                    return null;
+                }
+                copy(in, stream);
+            }
+            return name;
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not write the bundle to Download", error);
+            return null;
+        } finally {
+            closeQuietly(in);
+        }
+    }
 
     /** @return the file name under Download, or null when it could not be put there. */
     private static String copyToDownloads(Context context, String name, String report) {

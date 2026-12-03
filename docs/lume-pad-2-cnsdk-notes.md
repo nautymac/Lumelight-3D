@@ -464,6 +464,37 @@ I/ActivityManager: Process com.leia.headtrackingservice... has died
 
 ---
 
+### 기기 스택 전수조사 — 리포트가 파일까지 가져온다 (2026-12-03)
+
+0.8.20 연결부는 **Lume Pad 2 기기에서 꺼낸 파일**(core `.so`, 셰이더, dex)을 보고 만들었다.
+누비아 기기는 여기 없어 같은 것을 꺼낼 수 없고, 그것 없이는 이 기기용 연결부를 제대로 만들 수 없다.
+그래서 `DebugReport` 가 기기에서 직접 가져온다. **테스터가 한두 번만 돌릴 수 있으니 한 번에 다 담는다.**
+
+- `-- leia stack --` : Leia 앱마다 버전·시스템 앱 여부·targetSdk·uid·설치일, `sourceDir` 과 split,
+  APK 크기와 sha256(앞 16자), `nativeLibraryDir` 의 `.so` 각각 크기·해시, 그리고 APK 안
+  `lib/**` · `assets/**` · `classes*.dex` · `*.so` 전체 목록(크기·CRC, 앱당 400줄까지).
+  앱 목록은 `PANEL_PACKAGES` 세 개 + 설치 목록에서 이름에 leia/lume/lightfield 가 든 것 전부,
+  거기에 `pm list packages -f` 결과까지(패키지 가시성 필터를 우회하는 보조 경로).
+- `SYSTEM_DIRS` 의 leia 관련 파일(framework jar, 권한 xml, vendor blob)과 읽기 가능 여부.
+- `getprop` 에서 패널 관련 속성값(leia/lume/panel/lenticular/stereo/nubia).
+- `-- cameras --` : `getCameraIdList()` + facing + capabilities. 얼굴추적이 쓸 카메라가 있는지.
+- `-- bundle --` : 위에서 **읽을 수 있던 파일 전부를 zip 하나**(`lumelight-leia-<stamp>.zip`)로
+  묶어 Download 에 둔다. 리포트 본문도 zip 안 `report.txt` 로 같이 들어간다. 메일·공유 모두
+  `ACTION_SEND_MULTIPLE` 로 txt+zip 두 개를 첨부한다. `media.service` 의 assets(변환 모델)는
+  목록에만 남기고 담지 않는다 — 수백 MB에 쓸 데가 없다.
+
+시간·크기 상한이 코드에 박혀 있다. `HARVEST_BUDGET_MS`=60초(해시는 그 절반에서 멈춤),
+`HARVEST_BYTES`=200MB, `HASH_LIMIT`=96MB/파일. 넘긴 것은 개수로 리포트에 적힌다
+(`left out`, `unread`). 측정값도 같이 적힌다 — `listing : N s of the 60.0 s allowed`,
+`packing : N s`. 실측은 연결부 `.so` 가 5~7MB 규모라 **zip 수십 MB, 전체 20~30초**가 예상치고,
+최악이라도 60초 + 패킹 + Download 복사로 2분 안에 끝난다.
+
+함정 둘:
+
+- zip 안 `report.txt` 는 `packed`(최종 zip 크기) 한 줄이 없다. 그 줄은 zip 을 닫은 뒤에야 알 수
+  있어서, Download 의 `.txt` 쪽에만 붙는다. 같은 내용을 두 군데서 비교할 때 헷갈리지 말 것.
+- `cacheDir/reports` 에 zip 이 쌓이면 수십 MB씩 먹는다 → `prune()` 이 2일 지난 zip 을 지운다.
+
 ## 10. CNSDK 자체 변환은 쓸 수 있나 — 부분적으로만
 
 SDK에 2D→3D 변환 API가 있다. 기대할 만한 이름인데, 실제로 동작하는 것과 껍데기인 것이 갈린다.
