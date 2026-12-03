@@ -270,6 +270,14 @@ public final class PanelDriver {
         }
     }
 
+    /**
+     * 3D Convergence. Nothing to do here: this panel's four views sit in fixed directions
+     * and the weave is a column pattern this app draws itself, so there is no second view
+     * for a driver to slide. Kept only so the shape matches the other drivers.
+     */
+    public void setConvergence(float ratio) {
+    }
+
     /** The PC app being streamed. Kept only so the shape matches the other drivers. */
     public void setApp(String key) {
         app = key;

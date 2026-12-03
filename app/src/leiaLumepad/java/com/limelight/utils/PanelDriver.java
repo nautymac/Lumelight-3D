@@ -80,6 +80,12 @@ public final class PanelDriver {
     private boolean sideBySide;
     private int sourceWidth;
     private int sourceHeight;
+    // The 3D Convergence setting, 0 to 1, with 0.5 meaning "leave the stream as it came".
+    private float convergence = 0.5f;
+    // What the panel was last told about the shape of the frame. Static, and written down
+    // rather than left to the log, because the driver is let go at the end of a stream and
+    // the log is gone long before a report is made.
+    private static volatile String tilingNote = "not set (no stream has been woven yet)";
 
     // The tracker is a shared service, and asking for it does not always get it at once: it
     // can still be letting go of its last client. So once 3D is on, the ask is repeated a
@@ -339,11 +345,13 @@ public final class PanelDriver {
         PanelDriver driver = instance;
         StringBuilder out = new StringBuilder();
         out.append("  driver       : ").append(driver == null
-                ? "none -- nothing is driving the panel, so its 3D backlight stays off"
+                ? "not held -- it is taken when a stream starts and let go when one ends,"
+                        + " so this only says anything during a stream"
                 : "live").append('\n');
         out.append("  cnsdk init   : ").append(initNote).append('\n');
         out.append("  camera grant : ").append(cameraNote).append('\n');
         out.append("  face tracker : ").append(trackerNote).append('\n');
+        out.append("  last tiling  : ").append(tilingNote).append('\n');
         if (driver != null) {
             out.append("  panel ready  : ").append(driver.ready).append('\n');
             out.append("  3d enabled   : ").append(driver.enabled).append('\n');
@@ -552,6 +560,53 @@ public final class PanelDriver {
         // The size the panel is told depends on whether the frame is split (see applyTiling).
         applyTiling();
         Log.i(TAG, "Panel source size " + sourceWidth + "x" + sourceHeight);
+    }
+
+    /**
+     * The 3D Convergence setting, for a stream that arrives already holding two views.
+     *
+     * The depth itself belongs to the host: it rendered the two eyes and nothing here can
+     * move them further apart. What can still be moved is where they meet -- the panel
+     * slides the two views against each other, which carries the whole scene through the
+     * screen and is what brings a doubled HUD or doubled subtitles back together.
+     *
+     * On a panel that weaves for itself this setting used to do nothing at all: it reached
+     * only the depth shader, which such a panel never runs.
+     *
+     * CNSDK takes the slide as a fraction of the picture's width and splits it between the
+     * eyes, so a few percent is already a long way. The slider's ends are kept at five, and
+     * its middle is exactly zero -- there the weave samples the stream as it came.
+     */
+    public void setConvergence(float ratio) {
+        convergence = ratio;
+        applyConvergence();
+    }
+
+    /** The slide to ask of the panel, as a fraction of the picture's width. */
+    private float convergenceAmount() {
+        // Only a frame this side knows holds two views can be re-aimed. The converter's
+        // frames are left alone: it aims them scene by scene from the depth it just worked
+        // out, which is better than any fixed number (see applyStrength).
+        if (!(sideBySide && enabled) || conversionEngine != null) {
+            return 0f;
+        }
+        // The setting reads 0 for in front of the screen and 100 for behind it. Pushing the
+        // scene back means the views move towards each other, which is the negative
+        // direction here, so the sign runs the other way to the setting.
+        return (0.5f - convergence) * 0.1f;
+    }
+
+    private void applyConvergence() {
+        if (view == null) {
+            return;
+        }
+        float amount = convergenceAmount();
+        try {
+            view.setReconvergenceAmount(amount);
+            Log.i(TAG, "Panel convergence slide " + amount);
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not set the panel's convergence: " + t);
+        }
     }
 
     public void set3DMode(boolean enabled) {
@@ -783,24 +838,46 @@ public final class PanelDriver {
         // right shape.
         boolean halfSbs = split && sourceWidth > 0 && sourceHeight > 0
                 && (float) sourceWidth / sourceHeight < 2.2f;
+        // Which of the two ways to say it depends on the connector this build carries.
+        //
+        // 0.8 and 0.10 keep a source size wider than the frame they are handed, so the
+        // frame is declared twice as wide and every tile stays FIT_CENTER: a 16:9 stream
+        // then gets in 3D the same black bars it has flat. Checked on the RedMagic at
+        // 1080p.
+        //
+        // 0.6 does not keep it. The tile stays half-shaped and FIT_CENTER draws it in a
+        // half-width column down the middle with black to either side -- which is what the
+        // nubia Pad 3D showed, picture shrunk to half the screen the moment 3D came on.
+        // There the squeeze has to be taken out by stretching the tile with FILL. The cost
+        // is that FILL pulls a stream of any other shape out to the panel's own, so on that
+        // connector a stream cut to the panel's ratio is the one that comes out right -- in
+        // 2560x1600 nothing is stretched at all.
+        boolean declareWide = halfSbs && com.limelight.BuildConfig.CNSDK_KEEPS_WIDE_SOURCE;
+        int declaredWidth = declareWide ? sourceWidth * 2 : sourceWidth;
         if (sourceWidth > 0 && sourceHeight > 0) {
             try {
-                view.setSourceSize(halfSbs ? sourceWidth * 2 : sourceWidth, sourceHeight);
+                view.setSourceSize(declaredWidth, sourceHeight);
             } catch (Throwable t) {
                 Log.w(TAG, "Failed to set the panel source size", t);
             }
         }
+        ScaleType scale = halfSbs && !declareWide ? ScaleType.FILL : ScaleType.FIT_CENTER;
         try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
             config.setNumTiles(split ? 2 : 1, 1);
-            config.setScaleType(ScaleType.FIT_CENTER);
+            config.setScaleType(scale);
             com.leia.core.Vector2i size = config.getSourceSize();
-            Log.i(TAG, "tiles=" + config.getNumTilesX() + "x" + config.getNumTilesY()
-                    + " source=" + (size == null ? "null" : size.x + "x" + size.y)
-                    + " scale=" + config.getScaleType()
-                    + " view=" + view.getWidth() + "x" + view.getHeight());
+            tilingNote = "tiles " + config.getNumTilesX() + "x" + config.getNumTilesY()
+                    + ", frame " + sourceWidth + "x" + sourceHeight
+                    + " declared as " + (size == null ? "null" : size.x + "x" + size.y)
+                    + ", scale " + config.getScaleType()
+                    + ", view " + view.getWidth() + "x" + view.getHeight()
+                    + ", convergence slide " + convergenceAmount();
+            Log.i(TAG, "Panel tiling: " + tilingNote);
         } catch (Throwable t) {
+            tilingNote = "could not be set: " + t;
             Log.w(TAG, "Failed to set Leia tiling: " + t);
         }
+        applyConvergence();
     }
 
     /**
@@ -812,6 +889,11 @@ public final class PanelDriver {
             // Whatever is wanted here is applied again from didInitialize.
             return;
         }
+        // The shape of the frame is set here first and again at the end. On the way out of
+        // 3D the backlight goes off below, and a panel whose backlight is already off was
+        // seen keeping the layout it had -- the picture stayed squeezed into the middle of
+        // the screen after leaving 3D. Set while it is still weaving, the change lands.
+        applyTiling();
         boolean active = enabled && hasFocus;
         // Order matters on the way out of 3D. Switching the backlight back to 2D while the
         // window still holds full brightness left the panel at full brightness after the app

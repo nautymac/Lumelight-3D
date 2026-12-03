@@ -401,6 +401,12 @@ public class StreamContainer extends FrameLayout implements SurfaceHolder.Callba
             // Whether the frames are side by side is the 3D question on such a panel: the
             // output format list only describes shader weaves, which are not in use here.
             mPanelDriver.setStereoContent(prefConfig.stereoOutputMode != 0);
+            // 3D Convergence reaches the panel's own weave here. The depth model this
+            // setting was written for is not running on such a panel, so without this the
+            // slider moved and nothing happened -- which is what a side by side stream on
+            // the nubia Pad 3D showed, with the host's HUD left doubled and no way to
+            // bring it together.
+            mPanelDriver.setConvergence(prefConfig.convergence_ratio);
         }
     }
 

@@ -30,6 +30,12 @@ android {
         ndk.debugSymbolLevel = 'FULL'
 
         buildConfigField "String", "REPORT_EMAIL", "\"" + debugReportEmail + "\""
+
+        // Whether the CNSDK connector keeps a source size declared wider than the frame it
+        // is handed. It is how a half side-by-side frame is told apart from a flat one
+        // without stretching anything -- see PanelDriver.applyTiling. True of the 0.8 and
+        // 0.10 lines; the nubia1 flavour's 0.6 connector sets it false.
+        buildConfigField "boolean", "CNSDK_KEEPS_WIDE_SOURCE", "true"
     }
 
     flavorDimensions.add("root")
@@ -145,6 +151,11 @@ android {
             buildConfigField "boolean", "LEIA_BUILD", "true"
             // Same panel as the Lume Pad 2, so the same brightness behaviour in 3D.
             buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "true"
+            // The 0.6 connector does not keep a source size wider than the frame, so a half
+            // side-by-side frame has to have its squeeze taken out by stretching the tile
+            // instead. The first report from the device showed what happens without this:
+            // the picture shrank into a half-width column the moment 3D came on.
+            buildConfigField "boolean", "CNSDK_KEEPS_WIDE_SOURCE", "false"
             applicationIdSuffix ".leia.nubia1"
         }
 

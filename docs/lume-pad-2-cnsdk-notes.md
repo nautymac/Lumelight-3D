@@ -296,6 +296,32 @@ config.setScaleType(split ? ScaleType.FILL : ScaleType.FIT_CENTER);
   → setSourceSize(3840, 1200), setNumTiles(2, 1)
 ```
 
+### 연결부 0.6은 프레임보다 넓은 소스 크기를 지키지 않는다
+
+> **추가 (2026-12-03).** `FILL`을 쓰면 half-SBS의 눌림은 풀리지만 16:9 스트림이 16:10 패널로 늘어난다.
+> 그래서 2026-11-19에 **프레임을 가로 2배로 선언하고 타일은 `FIT_CENTER`** 로 바꿨고, RedMagic(0.10)
+> 1080p에서 확인했다. 그런데 누비아 패드 3D(0.6.200)에서는 그 선언이 먹지 않는다 — 타일이 여전히
+> 반쪽 모양이고 `FIT_CENTER`가 패널 가운데 절반 폭 기둥에만 그린다. 리포트에 찍힌 증상이
+> "3D를 켜면 화면이 반으로 줄고 양옆이 검정"이었다.
+>
+> Java 쪽은 두 라인이 바이트 단위로 같다(`InterlacedSurfaceViewConfigAccessor`, `setSourceSize`가
+> 내부에서 접근자를 쓰는 것까지). 차이는 네이티브 코어다. `assets/shaders/interlaceShader.fs`를 보면
+> 맞춤은 CPU가 만든 `textureTransform`에 들어 있고 아틀라스 분할은 `1/softwareViews`로 하는데,
+> 그 transform을 선언된 소스 크기로 만드는지 실제 텍스처 크기로 만드는지가 0.6과 0.8+에서 다르다.
+>
+> 그래서 연결부 라인별로 갈랐다 — `BuildConfig.CNSDK_KEEPS_WIDE_SOURCE`
+> (0.8·0.10 = true → 2배 선언 + `FIT_CENTER`, 0.6 = false → 정직한 크기 + `FILL`).
+> 0.6 쪽은 `FILL`의 대가를 그대로 받으니 **스트리밍 해상도를 패널 비율(2560x1600)로** 두는 것이 정답이다.
+
+### 수렴은 `setReconvergenceAmount`
+
+호스트가 이미 두 눈을 그려 보내는 SBS 스트림에서는 깊이(시차)를 이쪽에서 늘릴 수 없다. 움직일 수 있는
+것은 **두 시점이 만나는 자리**뿐이고, 그게 `InterlacedSurfaceView.setReconvergenceAmount(float)` 다.
+단위는 셰이더 주석이 말해 준다 — **그림 폭의 비율**, 그리고 각 눈을 `±0.5*amount` 만큼 민다
+(`interlaceShader.fs`의 `ENABLE_RECONVERGENCE` 블록). 그래서 몇 %만 해도 크게 움직인다: 슬라이더
+양끝을 ±0.05로 두고 가운데는 정확히 0으로 둔다. 기본 줌 타입은 `ZoomXY`(민 만큼 가장자리를 가리려고
+확대). 변환 경로(2D→3D)에서는 쓰지 않는다 — 거기는 변환기가 장면마다 스스로 맞춘다.
+
 ### 소유권을 한 곳에 둘 것
 
 `setSourceSize`를 여러 곳에서 부르면 나중 호출이 앞의 것을 덮는다. 우리는 화면 크기만 아는 코드가 SBS 크기를 덮어써서 한참 헤맸다. **프레임에 눈이 하나 담기는지 둘 담기는지 아는 쪽이 소유해야 한다.**
