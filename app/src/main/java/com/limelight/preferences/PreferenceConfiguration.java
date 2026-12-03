@@ -716,6 +716,22 @@ private static int getFramePacingValue(Context context) {
 //        prefs.edit().putString(LANGUAGE_PREF_STRING, DEFAULT_LANGUAGE).apply();
 //    }
 
+    /**
+     * The two 3D settings the in-stream menu can change, written back so the next stream
+     * starts where this one was left. Everything else here is read once when a stream
+     * starts and can only be reached from the settings screen -- which is why moving the
+     * convergence slider while streaming did nothing at all.
+     */
+    public static void setConvergenceRatio(Context context, float ratio) {
+        ProfilesManager.getInstance().getOverlayingSharedPreferences(context).edit()
+                .putInt(CONVERGENCE_RATIO, Math.round(ratio * 100)).apply();
+    }
+
+    public static void setInterlaceSwapEyes(Context context, boolean swap) {
+        ProfilesManager.getInstance().getOverlayingSharedPreferences(context).edit()
+                .putBoolean(INTERLACE_SWAP_EYES, swap).apply();
+    }
+
     public static boolean isShieldAtvFirmwareWithBrokenHdr() {
         // This particular Shield TV firmware crashes when using HDR
         // https://www.nvidia.com/en-us/geforce/forums/notifications/comment/155192/

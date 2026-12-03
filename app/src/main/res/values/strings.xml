@@ -371,6 +371,8 @@
     <string name="game_menu_toggle_keyboard">Show soft keyboard</string>
     <string name="game_menu_toggle_hud">Toggle Performance Overlay</string>
     <string name="game_menu_toggle_3d">Toggle 3D</string>
+    <string name="game_menu_adjust_3d">Adjust 3D</string>
+    <string name="game_menu_adjust_3d_convergence">3D Convergence: %1$d</string>
     <string name="game_menu_toggle_floating_button">Toggle Floating Button</string>
     <string name="game_menu_select_mouse_mode">Select Mouse mode</string>
     <string name="game_menu_select_steam_mode">Select Stream mode</string>
@@ -591,6 +593,7 @@
     <string name="toast_3d_enabled">Glasses-free 3D on</string>
     <string name="leia_tracking_active">Eye tracking active</string>
     <string name="leia_tracking_unavailable">Eye tracking unavailable</string>
+    <string name="leia_tracking_no_face">Eye tracking sees nobody - 3D aimed straight ahead</string>
     <string name="toast_3d_disabled">Glasses-free 3D off</string>
     <string name="mouse_mode_absolute_touch">Absolute touch</string>
     <string name="mouse_mode_track_pad_natural">Track pad(Natural/Double tap to drag)</string>

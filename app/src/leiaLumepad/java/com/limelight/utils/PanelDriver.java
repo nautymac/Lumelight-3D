@@ -12,6 +12,7 @@ import com.leia.sdk.LeiaSDK;
 import com.leia.sdk.views.InputViewsAsset;
 import com.leia.sdk.views.InterlacedSurfaceView;
 import com.leia.sdk.views.InterlacedSurfaceViewConfigAccessor;
+import com.leia.sdk.views.ReconvergenceZoomType;
 import com.leia.sdk.views.ScaleType;
 
 
@@ -82,10 +83,23 @@ public final class PanelDriver {
     private int sourceHeight;
     // The 3D Convergence setting, 0 to 1, with 0.5 meaning "leave the stream as it came".
     private float convergence = 0.5f;
+    // Whether the two halves of the frame are being read the other way round.
+    private boolean eyeSwap;
     // What the panel was last told about the shape of the frame. Static, and written down
     // rather than left to the log, because the driver is let go at the end of a stream and
     // the log is gone long before a report is made.
     private static volatile String tilingNote = "not set (no stream has been woven yet)";
+    // The same, but only written while 3D was on. The line above is nearly always the
+    // teardown: leaving 3D and ending the stream both set the shape again, so by the time
+    // a report is made it describes a panel that stopped weaving. The first report to
+    // carry it at all carried that, and so said nothing about the 3D it was sent to explain.
+    private static volatile String tilingNote3D = "not set (3D has not been on yet)";
+    // What the face tracker has actually seen, as against whether it started. "Started" was
+    // taken for "working" once already; it means only that the tracker is running.
+    private static volatile String faceNote = "not watched yet";
+    // What was asked of the slide and what the panel kept of it. A connector that drops it
+    // looks, from the sofa and from a photograph, exactly like a panel that ignores it.
+    private static volatile String slideNote = "not set yet";
 
     // The tracker is a shared service, and asking for it does not always get it at once: it
     // can still be letting go of its last client. So once 3D is on, the ask is repeated a
@@ -97,8 +111,12 @@ public final class PanelDriver {
     private static final int FACE_SAMPLES_FAST = 10;
     private int trackerAttempt;
     private int faceSamples;
+    private int facesSeen;
+    private String lastFace = "none";
     private boolean viewerAnnounced;
     private boolean trackerReasked;
+    private String remedies = "";
+    private boolean noFaceModeOff;
 
     // The tracker runs in a system service of its own, and Android only lets a service use
     // the camera while something in front lends it the right: a service CNSDK brings up
@@ -111,6 +129,8 @@ public final class PanelDriver {
     private static final String TRACKER_PACKAGE = "com.leia.headtrackingservice";
     private static final String TRACKER_SERVICE = "com.leia.headtrackingservice.HeadTrackingService";
     private static final int FACE_SAMPLES_BEFORE_REASK = 4;
+    private static final int FACE_SAMPLES_BEFORE_RUNTIME = 8;
+    private static final int FACE_SAMPLES_BEFORE_NO_FACE = 12;
     private android.content.ServiceConnection trackerLease;
 
     private PanelDriver(LeiaSDK sdk) {
@@ -351,7 +371,10 @@ public final class PanelDriver {
         out.append("  cnsdk init   : ").append(initNote).append('\n');
         out.append("  camera grant : ").append(cameraNote).append('\n');
         out.append("  face tracker : ").append(trackerNote).append('\n');
-        out.append("  last tiling  : ").append(tilingNote).append('\n');
+        out.append("  faces seen   : ").append(faceNote).append('\n');
+        out.append("  tiling in 3D : ").append(tilingNote3D).append('\n');
+        out.append("  tiling now   : ").append(tilingNote).append('\n');
+        out.append("  view slide   : ").append(slideNote).append('\n');
         if (driver != null) {
             out.append("  panel ready  : ").append(driver.ready).append('\n');
             out.append("  3d enabled   : ").append(driver.enabled).append('\n');
@@ -582,7 +605,27 @@ public final class PanelDriver {
         applyConvergence();
     }
 
-    /** The slide to ask of the panel, as a fraction of the picture's width. */
+    /**
+     * Reads the two halves of the frame the other way round, for a stream whose eyes arrive
+     * swapped. Depth then reads the right way up instead of inside out.
+     *
+     * The panel has no setting for this, so the slide does it. One whole view's worth of
+     * slide moves what the left eye reads onto the right half of the frame and the other
+     * way about, which is the swap exactly: the shader offsets each view inside its own
+     * half before placing it, so a slide of one half-width lands each view in its
+     * neighbour. The ordinary convergence slide rides on top of it.
+     */
+    public void setEyeSwap(boolean swap) {
+        eyeSwap = swap;
+        applyConvergence();
+    }
+
+    /** A whole view across: what turns the pair round. See {@link #setEyeSwap}. */
+    private static final float SWAP_SLIDE = -2f;
+    /** How far the slider's ends reach, as a fraction of one eye's width. */
+    private static final float CONVERGENCE_RANGE = 0.2f;
+
+    /** The slide to ask of the panel, as a fraction of one eye's width. */
     private float convergenceAmount() {
         // Only a frame this side knows holds two views can be re-aimed. The converter's
         // frames are left alone: it aims them scene by scene from the depth it just worked
@@ -593,7 +636,20 @@ public final class PanelDriver {
         // The setting reads 0 for in front of the screen and 100 for behind it. Pushing the
         // scene back means the views move towards each other, which is the negative
         // direction here, so the sign runs the other way to the setting.
-        return (0.5f - convergence) * 0.1f;
+        float amount = (0.5f - convergence) * CONVERGENCE_RANGE;
+        return eyeSwap ? amount + SWAP_SLIDE : amount;
+    }
+
+    /**
+     * The zoom that goes with the slide. A small slide would otherwise walk the picture's
+     * edge into view, and the zoom shrinks it just enough to keep that out; at a whole
+     * view's worth of slide the same arithmetic would turn the picture inside out, so the
+     * swap goes without it. What shows at the edge there is a sliver of the other eye.
+     */
+    private ReconvergenceZoomType convergenceZoom() {
+        return Math.abs(convergenceAmount()) > 1f
+                ? ReconvergenceZoomType.None
+                : ReconvergenceZoomType.ZoomXY;
     }
 
     private void applyConvergence() {
@@ -602,9 +658,20 @@ public final class PanelDriver {
         }
         float amount = convergenceAmount();
         try {
-            view.setReconvergenceAmount(amount);
-            Log.i(TAG, "Panel convergence slide " + amount);
+            view.setReconvergenceAmount(amount, convergenceZoom());
+            // Read back, because a setting the connector quietly drops looks exactly like
+            // one the panel ignores, and from a photograph the two cannot be told apart.
+            float got;
+            try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
+                got = config.getReconvergenceAmount();
+            }
+            slideNote = "asked " + amount + ", panel holds " + got
+                    + ", zoom " + convergenceZoom()
+                    + (eyeSwap ? ", eyes swapped" : "")
+                    + (Math.abs(got - amount) > 0.001f ? " -- NOT TAKEN" : "");
+            Log.i(TAG, "Panel convergence slide: " + slideNote);
         } catch (Throwable t) {
+            slideNote = "could not be set: " + t;
             Log.w(TAG, "Could not set the panel's convergence: " + t);
         }
     }
@@ -820,14 +887,21 @@ public final class PanelDriver {
     }
 
     /**
-     * A frame is only worth weaving when it actually holds two views, so the panel is told
-     * to split the frame only while 3D is on.
+     * Tells the panel how the frame is laid out, and what to do with it.
+     *
+     * A frame that holds two views is split in two whichever way 3D stands: with the weave
+     * off the panel is asked for a single view instead, and shows the left eye alone,
+     * filling the screen. Calling the whole side-by-side frame one picture, as this did
+     * before, is what left the nubia Pad 3D showing both eyes shrunk into the middle of the
+     * screen with black to either side once 3D was switched off -- and there is no other
+     * flat view of a side-by-side stream than one of its halves.
      */
     private void applyTiling() {
         if (view == null) {
             return;
         }
-        boolean split = sideBySide && enabled;
+        boolean split = sideBySide;
+        boolean singleView = sideBySide && !enabled;
         // A half side-by-side frame (each eye squeezed to half width to share a 16:9 frame)
         // is declared twice as wide, so each tile has the scene's own shape. FIT_CENTER then
         // shows it at that shape: 16:9 on the RedMagic's 16:10 panel gets black bars top and
@@ -862,20 +936,48 @@ public final class PanelDriver {
             }
         }
         ScaleType scale = halfSbs && !declareWide ? ScaleType.FILL : ScaleType.FIT_CENTER;
+        try {
+            view.setSingleViewMode(singleView);
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not set single view mode: " + t);
+        }
+        boolean singleViewTook = !singleView;
         try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
             config.setNumTiles(split ? 2 : 1, 1);
             config.setScaleType(scale);
+            // Which half is shown on its own. Swapped eyes mean the other one.
+            config.setSingleViewIndex(eyeSwap ? 1 : 0);
+            singleViewTook = config.getSingleViewMode() == singleView;
             com.leia.core.Vector2i size = config.getSourceSize();
             tilingNote = "tiles " + config.getNumTilesX() + "x" + config.getNumTilesY()
                     + ", frame " + sourceWidth + "x" + sourceHeight
                     + " declared as " + (size == null ? "null" : size.x + "x" + size.y)
                     + ", scale " + config.getScaleType()
                     + ", view " + view.getWidth() + "x" + view.getHeight()
-                    + ", convergence slide " + convergenceAmount();
+                    + ", slide " + convergenceAmount() + " " + convergenceZoom()
+                    + (singleView ? ", single view " + config.getSingleViewIndex()
+                                  : ", weaving")
+                    + (eyeSwap ? ", eyes swapped" : "");
             Log.i(TAG, "Panel tiling: " + tilingNote);
         } catch (Throwable t) {
             tilingNote = "could not be set: " + t;
             Log.w(TAG, "Failed to set Leia tiling: " + t);
+        }
+        if (!singleViewTook) {
+            // The panel would not show one half on its own. Rather than leave it weaving a
+            // pair with the 3D backlight off, which is a mush, fall back to the flat layout
+            // this used to have: both halves, shrunk, side by side.
+            try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
+                config.setNumTiles(1, 1);
+                config.setScaleType(ScaleType.FIT_CENTER);
+                tilingNote += " -- single view refused, fell back to one tile";
+                Log.w(TAG, "Panel refused single view mode; showing the pair flat");
+            } catch (Throwable t) {
+                Log.w(TAG, "Failed to fall back to one tile: " + t);
+            }
+        }
+        if (enabled) {
+            tilingNote3D = tilingNote;
         }
         applyConvergence();
     }
@@ -934,8 +1036,12 @@ public final class PanelDriver {
         mainHandler.removeCallbacks(trackerWatch);
         trackerAttempt = 0;
         faceSamples = 0;
+        facesSeen = 0;
+        lastFace = "none";
         viewerAnnounced = false;
         trackerReasked = false;
+        remedies = "";
+        noFaceModeOff = false;
         mainHandler.postDelayed(trackerWatch, TRACKER_RETRY_MS);
     }
 
@@ -1020,22 +1126,56 @@ public final class PanelDriver {
                 com.leia.core.Vector3 face = sdk.getPrimaryFace();
                 boolean seen = face != null && (face.x != 0f || face.y != 0f || face.z != 0f);
                 faceSamples++;
-                Log.i(TAG, "Viewer " + (seen ? "at " + face.x + "," + face.y + "," + face.z
-                        : "not seen") + " (sample " + faceSamples + ")");
+                if (seen) {
+                    facesSeen++;
+                    lastFace = face.x + "," + face.y + "," + face.z;
+                }
+                Log.i(TAG, "Viewer " + (seen ? "at " + lastFace : "not seen")
+                        + " (sample " + faceSamples + ")");
+                noteFace();
                 if (seen && !viewerAnnounced) {
                     viewerAnnounced = true;
                     announce(com.limelight.R.string.leia_tracking_active);
                 }
-                // Running but seeing nobody for this long usually means its camera never
-                // opened (it is refused, not retried, by the service). Asking once more
-                // starts the service's foreground session over, now under the lease above.
-                if (!seen && !viewerAnnounced && !trackerReasked
-                        && faceSamples >= FACE_SAMPLES_BEFORE_REASK) {
-                    trackerReasked = true;
-                    Log.w(TAG, "No viewer after " + faceSamples
-                            + "s; asking the tracker again in case its camera was refused");
-                    sdk.enableFaceTracking(false);
-                    sdk.enableFaceTracking(true);
+                // Nobody seen, and the weave has nowhere to aim. Three things are worth
+                // trying, in order of how much they disturb, each once.
+                if (!seen && !viewerAnnounced) {
+                    // Running but seeing nobody usually means its camera never opened (it
+                    // is refused, not retried, by the service). Asking once more starts the
+                    // service's foreground session over, now under the lease above.
+                    if (!trackerReasked && faceSamples >= FACE_SAMPLES_BEFORE_REASK) {
+                        trackerReasked = true;
+                        Log.w(TAG, "No viewer after " + faceSamples
+                                + "s; asking the tracker again in case its camera was refused");
+                        sdk.enableFaceTracking(false);
+                        sdk.enableFaceTracking(true);
+                        remedies += " asked again;";
+                    } else if (remedies.indexOf("runtime") < 0
+                            && faceSamples >= FACE_SAMPLES_BEFORE_RUNTIME) {
+                        // The tracker can run in the Leia system service or inside this
+                        // process. If the service is the one that cannot open a camera,
+                        // the in-app runtime uses the camera right this app already holds.
+                        switchTrackerRuntime();
+                    } else if (!noFaceModeOff && faceSamples >= FACE_SAMPLES_BEFORE_NO_FACE) {
+                        // Last resort, and the one that changes what is on screen. Seeing
+                        // nobody, the SDK turns the 3D backlight off by itself -- the log
+                        // says "NoFaceMode active setting backlight to off" -- and the
+                        // woven frame is then shown on a flat backlight, which reads as
+                        // one picture doubled. Keeping the backlight on at least weaves to
+                        // a default head position, which is 3D for a viewer sitting square
+                        // in front of the panel.
+                        noFaceModeOff = true;
+                        try {
+                            sdk.enableNoFaceMode(false);
+                            Log.w(TAG, "Nobody seen; holding the 3D backlight on and"
+                                    + " weaving to the default head position");
+                            remedies += " no-face mode off;";
+                        } catch (Throwable t) {
+                            remedies += " no-face mode would not turn off (" + t + ");";
+                        }
+                        announce(com.limelight.R.string.leia_tracking_no_face);
+                        noteFace();
+                    }
                 }
                 // Often while the session settles, then just enough to show it is still alive.
                 mainHandler.postDelayed(this, faceSamples < FACE_SAMPLES_FAST ? 1000 : 10000);
@@ -1044,6 +1184,87 @@ public final class PanelDriver {
             }
         }
     };
+
+    /** Writes down what the tracker has actually seen, for the report. */
+    private void noteFace() {
+        String runtime;
+        try {
+            runtime = String.valueOf(sdk.getFaceTrackingRuntime());
+        } catch (Throwable t) {
+            runtime = "unknown";
+        }
+        faceNote = runtime + " runtime, " + faceSamples + " looks, seen " + facesSeen
+                + ", last position " + lastFace
+                + ", fatal error " + fatalTrackerError()
+                + (remedies.isEmpty() ? "" : ", tried:" + remedies);
+    }
+
+    /**
+     * What the connector says went wrong with tracking, where it says anything: only the
+     * 0.6 line has this call, so it is asked for by name rather than linked against.
+     */
+    private String fatalTrackerError() {
+        try {
+            Object error = sdk.getClass().getMethod("isFaceTrackingInFatalError").invoke(sdk);
+            if (error == null) {
+                return "none";
+            }
+            int code = error.getClass().getField("code").getInt(error);
+            Object message = error.getClass().getField("message").get(error);
+            return code == 0 && (message == null || message.toString().isEmpty())
+                    ? "none" : code + " " + message;
+        } catch (NoSuchMethodException notThere) {
+            return "not reported by this connector";
+        } catch (Throwable t) {
+            return "could not be read (" + t + ")";
+        }
+    }
+
+    /**
+     * Moves tracking to the other runtime -- the Leia system service, or this process --
+     * in case the one in use is the reason nobody is seen. Which argument the support check
+     * takes differs between connector lines, so it too is asked for by name.
+     */
+    private void switchTrackerRuntime() {
+        try {
+            com.leia.sdk.FaceTrackingRuntime now = sdk.getFaceTrackingRuntime();
+            com.leia.sdk.FaceTrackingRuntime other =
+                    now == com.leia.sdk.FaceTrackingRuntime.InService
+                            ? com.leia.sdk.FaceTrackingRuntime.InApp
+                            : com.leia.sdk.FaceTrackingRuntime.InService;
+            if (!runtimeSupported(other)) {
+                remedies += " " + other + " runtime not supported;";
+                noteFace();
+                return;
+            }
+            sdk.enableFaceTracking(false);
+            sdk.setFaceTrackingRuntime(other);
+            sdk.enableFaceTracking(true);
+            sdk.startFaceTracking(true);
+            Log.w(TAG, "Nobody seen on the " + now + " tracker; moved to " + other);
+            remedies += " moved to the " + other + " runtime;";
+        } catch (Throwable t) {
+            remedies += " runtime would not change (" + t + ");";
+        }
+        noteFace();
+    }
+
+    private boolean runtimeSupported(com.leia.sdk.FaceTrackingRuntime runtime) {
+        for (java.lang.reflect.Method m : com.leia.sdk.LeiaSDK.class.getMethods()) {
+            if (!"isFaceTrackingRuntimeSupported".equals(m.getName())) {
+                continue;
+            }
+            try {
+                Object answer = m.getParameterTypes().length == 1
+                        ? m.invoke(null, runtime)
+                        : m.invoke(null, runtime, appContext);
+                return Boolean.TRUE.equals(answer);
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+        return false;
+    }
 
     private void announce(final int text) {
         final Activity activity = activityRef == null ? null : activityRef.get();

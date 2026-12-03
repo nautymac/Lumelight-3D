@@ -12,6 +12,10 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.widget.ArrayAdapter;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import com.limelight.binding.input.GameInputDevice;
@@ -252,6 +256,11 @@ public class GameMenu implements Game.GameMenuCallbacks {
         // switched on, so the menu is the reliable way to reach it.
         if (game.is3DAvailable()) {
             options.add(new MenuOption(getString(R.string.game_menu_toggle_3d), true, game::toggle3DMode));
+            // This is a dialog of its own, so no game focus: it is UI navigation.
+            options.add(new MenuOption(getString(R.string.game_menu_adjust_3d), () -> {
+                hideMenu();
+                showStereoAdjustDialog();
+            }));
         }
 
         options.add(new MenuOption(getString(R.string.game_menu_toggle_hud), true, game::toggleHUD));
@@ -275,6 +284,66 @@ public class GameMenu implements Game.GameMenuCallbacks {
         }
         options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
         showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]));
+    }
+
+    /**
+     * The two 3D settings worth changing while the picture is moving, in a dialog over the
+     * stream: where the two views meet, and which way round they are. Both land as the bar
+     * is dragged, so a doubled subtitle can be watched coming together -- which is the only
+     * way to judge either. From the settings screen they were read once at the start of a
+     * stream, and moving the slider during one did nothing.
+     */
+    private void showStereoAdjustDialog() {
+        int themeResId = game.getApplicationInfo().theme;
+        Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
+        int pad = Math.round(16 * themedContext.getResources().getDisplayMetrics().density);
+
+        LinearLayout layout = new LinearLayout(themedContext);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(pad, pad, pad, pad);
+
+        final TextView readout = new TextView(themedContext);
+        final SeekBar bar = new SeekBar(themedContext);
+        bar.setMax(100);
+        bar.setProgress(Math.round(game.get3DConvergence() * 100));
+        readout.setText(game.getString(R.string.game_menu_adjust_3d_convergence,
+                bar.getProgress()));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                readout.setText(game.getString(R.string.game_menu_adjust_3d_convergence,
+                        progress));
+                game.set3DConvergence(progress / 100.0f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+
+        CheckBox swap = new CheckBox(themedContext);
+        swap.setText(R.string.title_interlace_swap_eyes);
+        swap.setChecked(game.is3DEyeSwapped());
+        swap.setOnCheckedChangeListener((button, checked) -> game.set3DEyeSwap(checked));
+
+        layout.addView(readout);
+        layout.addView(bar);
+        layout.addView(swap);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(themedContext);
+        builder.setTitle(getString(R.string.game_menu_adjust_3d));
+        builder.setView(layout);
+        builder.setPositiveButton(getString(R.string.game_menu_cancel), null);
+        builder.setOnCancelListener(dialog -> hideMenu());
+
+        if (currentDialog != null) {
+            currentDialog.dismiss();
+        }
+        currentDialog = builder.show();
     }
 
     private void showServerCmd(ArrayList<String> serverCmds) {

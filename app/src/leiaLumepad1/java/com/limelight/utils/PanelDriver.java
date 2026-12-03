@@ -278,6 +278,14 @@ public final class PanelDriver {
     public void setConvergence(float ratio) {
     }
 
+    /**
+     * Swapping the eyes. Nothing to do here either: this driver never reads a pair out of
+     * the frame, so there is nothing to read the other way round. The column weave this
+     * app draws has its own swap setting. Kept only so the shape matches.
+     */
+    public void setEyeSwap(boolean swap) {
+    }
+
     /** The PC app being streamed. Kept only so the shape matches the other drivers. */
     public void setApp(String key) {
         app = key;

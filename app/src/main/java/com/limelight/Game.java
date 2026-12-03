@@ -3456,6 +3456,42 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 : R.string.toast_3d_disabled, Toast.LENGTH_SHORT).show();
     }
 
+    /**
+     * The two 3D settings worth changing while watching, rather than from the settings
+     * screen between streams: where the two views meet, and which way round they are.
+     *
+     * Both have to be judged against moving pictures -- a doubled subtitle is what tells
+     * you the convergence is out -- and until now neither could be: the panel was handed
+     * them once when the stream started and never again. The value is written back so the
+     * next stream keeps it.
+     */
+    public float get3DConvergence() {
+        return prefConfig.convergence_ratio;
+    }
+
+    public void set3DConvergence(float ratio) {
+        // The depth model reads this out of prefConfig every frame, so this is all it
+        // needs. A panel that weaves for itself has to be told.
+        prefConfig.convergence_ratio = ratio;
+        if (leiaDisplay != null) {
+            leiaDisplay.setConvergence(ratio);
+        }
+        PreferenceConfiguration.setConvergenceRatio(this, ratio);
+    }
+
+    public boolean is3DEyeSwapped() {
+        return prefConfig.interlaceSwapEyes;
+    }
+
+    public void set3DEyeSwap(boolean swap) {
+        prefConfig.interlaceSwapEyes = swap;
+        Stereo3DRenderer.interlaceSwapEyes = swap ? 1.0f : 0.0f;
+        if (leiaDisplay != null) {
+            leiaDisplay.setEyeSwap(swap);
+        }
+        PreferenceConfiguration.setInterlaceSwapEyes(this, swap);
+    }
+
     private void set3DMode(boolean enable) {
         is3DEnabled = enable;
 

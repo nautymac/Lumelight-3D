@@ -291,6 +291,7 @@
     <string name="summary_enable_commit_text">소프트 키보드의 여러 글자 입력(제스처 타이핑, 예측, 음성 입력)을 PC로 전달합니다. 키 단위 입력에 의존하는 게임에서는 문제가 발생할 수 있습니다.</string>
     <string name="leia_tracking_active">눈 추적 동작 중</string>
     <string name="leia_tracking_unavailable">눈 추적 사용 불가</string>
+    <string name="leia_tracking_no_face">눈 추적이 사람을 못 찾음 - 정면 기준으로 3D 표시</string>
     <!-- 동작이 안 될 때 누르는 버튼. -->
     <string name="title_debug_report">디버그 리포트 보내기</string>
     <string name="summary_debug_report">이 앱의 로그와 기기·3D 패널 상태를 모아 GitHub 이슈를 미리 채워 열어 줍니다. 동작이 이상할 때 눌러 주세요.</string>

@@ -317,10 +317,33 @@ config.setScaleType(split ? ScaleType.FILL : ScaleType.FIT_CENTER);
 
 호스트가 이미 두 눈을 그려 보내는 SBS 스트림에서는 깊이(시차)를 이쪽에서 늘릴 수 없다. 움직일 수 있는
 것은 **두 시점이 만나는 자리**뿐이고, 그게 `InterlacedSurfaceView.setReconvergenceAmount(float)` 다.
-단위는 셰이더 주석이 말해 준다 — **그림 폭의 비율**, 그리고 각 눈을 `±0.5*amount` 만큼 민다
-(`interlaceShader.fs`의 `ENABLE_RECONVERGENCE` 블록). 그래서 몇 %만 해도 크게 움직인다: 슬라이더
-양끝을 ±0.05로 두고 가운데는 정확히 0으로 둔다. 기본 줌 타입은 `ZoomXY`(민 만큼 가장자리를 가리려고
-확대). 변환 경로(2D→3D)에서는 쓰지 않는다 — 거기는 변환기가 장면마다 스스로 맞춘다.
+단위는 셰이더를 따라가면 정확히 나온다 — `sample_view()`에서 `ENABLE_RECONVERGENCE` 블록이 먼저
+`uv.x`를 `±0.5*amount` 만큼 밀고, **그 다음에** `uv.x = uv.x*viewScale + view*viewScale`
+(`viewScale = 1/softwareViews`)로 아틀라스의 제 칸에 넣는다. 즉 **amount 는 한 눈 그림 폭의 비율**이고
+각 눈이 `±0.5*amount` 씩 움직인다. 슬라이더 양끝을 ±0.1로 두고 가운데는 정확히 0으로 둔다. 줌 타입은
+`ZoomXY`(민 만큼 가장자리가 비치지 않게 축소). 변환 경로(2D→3D)에서는 쓰지 않는다 — 거기는 변환기가
+장면마다 스스로 맞춘다.
+
+**좌우 눈 바꾸기도 같은 손잡이로 한다.** CNSDK 에는 눈 순서를 바꾸는 설정이 없다. 그런데 위 순서가
+"칸에 넣기 전에 민다"이므로 **한 눈 폭 전체(= `amount` ±2.0)를 밀면 각 시점이 옆 칸을 읽는다** —
+그게 바로 좌우 교체다. 단 그 크기에서는 줌 항 `(1 - zoomX*|amount|)`이 음수가 되어 그림이 좌우로
+뒤집히니 **`ReconvergenceZoomType.None` 과 같이 써야 한다**(가장자리에 반대쪽 눈이 가늘게 비치는 것은
+대가로 받는다). 일반 수렴 값은 그 위에 더하면 된다: `amount = -2.0 + (0.5-설정)*0.2`.
+
+**설정이 먹었는지는 되읽어서 확인한다.** `config.getReconvergenceAmount()` 로 패널이 들고 있는 값을
+도로 읽어 리포트에 적는다(`view slide : asked …, panel holds …`). 연결부가 조용히 버린 값과 패널이
+무시하는 값은 사진으로도 눈으로도 구별이 안 되기 때문이다.
+
+### 3D 를 끄면 — 한 쪽 눈만 보여야 한다
+
+SBS 스트림에서 타일을 1x1 로 되돌리면 **두 눈이 나란히 든 프레임 전체를 한 장의 그림으로 그린다** —
+화면에 같은 장면이 절반 폭으로 두 개 뜨고 양옆이 검게 남는다. 누비아 패드 3D 테스터가 "3D 를 꺼도
+화면이 50% 로 눌린 채"라고 보고한 것이 정확히 이 상태이고, 버그가 아니라 1x1 의 정의다.
+
+제대로 하려면 **타일은 2x1 로 둔 채 `setSingleViewMode(true)`** 로 간다(`setSingleViewIndex` 로 어느
+쪽을 볼지 고른다). 셰이더의 `SINGLE_VIEW_MODE` 분기가 `actualSoftwareView = 0` 으로 고정하므로 왼쪽
+눈 하나가 화면을 꽉 채운다. 되읽어서(`getSingleViewMode()`) 안 먹었으면 1x1 로 떨어뜨리는 길을 남겨
+둔다 — 안 먹은 채로 두면 백라이트 꺼진 패널에 위빙 결과가 그대로 떠서 더 나쁘다.
 
 ### 소유권을 한 곳에 둘 것
 
@@ -399,6 +422,31 @@ I/ActivityManager: Process com.leia.headtrackingservice... has died
 
 > 추적이 안 붙는다고 껐다 켜기를 반복하지 말 것. 서비스가 카메라를 잡을 틈이 없어져 더 안 붙는다.
 > 경쟁 앱을 정리하고 한 번 새로 시작하는 편이 빠르다.
+
+### "started" 는 "보고 있다"가 아니다 (2026-12-03)
+
+누비아 패드 3D 2차 리포트에서 `face tracker : started` 를 보고 추적이 되는 줄 알았는데, 같은 리포트의
+로그에는 `Viewer not seen` 이 9번, `Viewer at …` 이 0번이었다. `isFaceTrackingStarted()` 는 추적기가
+돌고 있다는 말일 뿐이다. **본 적이 있는지는 `getPrimaryFace()` 가 0 이 아닌 값을 주는지로만 알 수
+있다.** 리포트에는 시도 횟수·본 횟수·마지막 좌표를 같이 적는다.
+
+얼굴을 못 찾으면 SDK 가 스스로 NoFaceMode 로 들어가 3D 백라이트를 끈다
+(`NoFaceMode active setting backlight to off`). 그러면 위빙된 프레임이 평면 백라이트 위에 그대로 떠서
+**한 장이 두 겹으로 겹쳐 보이고, 수렴이든 눈 바꾸기든 아무 설정도 듣지 않는다** — 두 시점이 애초에
+갈라지지 않았기 때문이다. 겹침 간격이 스트리밍 해상도에 따라 달라지는 것도 같은 이유다.
+
+그래서 아무도 못 본 채 시간이 지나면 세 단계로 손을 쓴다(각각 한 번씩, `PanelDriver.trackerWatch`):
+
+1. **4초** — `enableFaceTracking(false/true)` 로 다시 요청. 서비스의 포그라운드 세션을 새로 열게 해서
+   카메라 거절을 푼다.
+2. **8초** — 런타임 교체. `FaceTrackingRuntime.InService` ↔ `InApp`. 시스템 서비스가 카메라를 못 열면
+   앱 안에서 도는 추적기는 이 앱이 이미 들고 있는 카메라 권한을 쓴다.
+   `isFaceTrackingRuntimeSupported` 는 0.6 이 `(runtime)`, 0.8/0.10 이 `(runtime, context)` 로
+   서명이 달라 리플렉션으로 부른다.
+3. **12초** — `enableNoFaceMode(false)`. 백라이트를 켜 둔 채 기본 머리 위치로 위빙한다. 정면에 앉아
+   있는 사람에게는 이쪽이 평면 겹침보다 낫다. 화면에 안내도 띄운다.
+
+`isFaceTrackingInFatalError()` 는 **0.6 에만 있다**(코드·메시지). 리플렉션으로 불러 리포트에 싣는다.
 
 ---
 

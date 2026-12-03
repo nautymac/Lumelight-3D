@@ -407,6 +407,9 @@ public class StreamContainer extends FrameLayout implements SurfaceHolder.Callba
             // the nubia Pad 3D showed, with the host's HUD left doubled and no way to
             // bring it together.
             mPanelDriver.setConvergence(prefConfig.convergence_ratio);
+            // And the same for the eye order: on this path the column weave that used to
+            // own this setting is not running either.
+            mPanelDriver.setEyeSwap(prefConfig.interlaceSwapEyes);
         }
     }
 
