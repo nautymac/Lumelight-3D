@@ -35,4 +35,19 @@
         <package android:name="com.leialoft.display.config" />
     </queries>
 
+    <!--
+        The first-generation panel's backlight switch, which is a framework shared library
+        on the device rather than anything of Leia's that ships with us. CNSDK has its own
+        backlight call and that is what is used; this is the way back when CNSDK's own
+        switch is overruled. On the nubia Pad 3D the SDK turns the 3D backlight off by
+        itself whenever face tracking sees nobody, while the Lume Pad 1 build of this app,
+        which knows nothing about face tracking, lit that same panel on that same device.
+        Optional: on a device without it nothing here is used.
+    -->
+    <application>
+        <uses-library
+            android:name="com.leia.android.lights"
+            android:required="false" />
+    </application>
+
 </manifest>

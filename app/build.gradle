@@ -358,6 +358,14 @@ dependencies {
     // version the one public app that drives this panel uses (SupernaviX/vvb).
     leiaLumepad1Implementation 'com.leia:leiasdk:4.5.3'
 
+    // The same public shim, for the CNSDK flavours: a last way to light the 3D backlight
+    // when CNSDK's own switch is being overruled by its no-face handling. It is a shim
+    // around a framework shared library, so it adds nothing of Leia's to the APK and is
+    // safe to redistribute -- see PanelDriver.legacyBacklight.
+    leiaLumepadImplementation 'com.leia:leiasdk:4.5.3'
+    leiaRedmagicImplementation 'com.leia:leiasdk:4.5.3'
+    nubia1Implementation 'com.leia:leiasdk:4.5.3'
+
     // Unit test dependencies
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'androidx.test:core:1.7.0'

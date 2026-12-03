@@ -117,6 +117,9 @@ public final class PanelDriver {
     private boolean trackerReasked;
     private String remedies = "";
     private boolean noFaceModeOff;
+    // The first-generation panel's backlight switch, held only once it has been needed.
+    private com.leia.android.lights.LeiaDisplayManager legacyLights;
+    private boolean legacyLightsOn;
 
     // The tracker runs in a system service of its own, and Android only lets a service use
     // the camera while something in front lends it the right: a service CNSDK brings up
@@ -130,6 +133,7 @@ public final class PanelDriver {
     private static final String TRACKER_SERVICE = "com.leia.headtrackingservice.HeadTrackingService";
     private static final int FACE_SAMPLES_BEFORE_REASK = 4;
     private static final int FACE_SAMPLES_BEFORE_NO_FACE = 8;
+    private static final int FACE_SAMPLES_BEFORE_LEGACY_LIGHTS = 12;
     // Counted in looks, not seconds: the first ten are a second apart and the rest ten
     // seconds, so this lands around two minutes in. Late on purpose -- see the ladder.
     private static final int FACE_SAMPLES_BEFORE_RUNTIME = 18;
@@ -374,6 +378,18 @@ public final class PanelDriver {
         out.append("  camera grant : ").append(cameraNote).append('\n');
         out.append("  face tracker : ").append(trackerNote).append('\n');
         out.append("  faces seen   : ").append(faceNote).append('\n');
+        if (driver != null) {
+            String light;
+            try {
+                light = driver.sdk.getBacklight() ? "3D (on)" : "2D (off)";
+            } catch (Throwable t) {
+                light = "could not be read: " + t;
+            }
+            out.append("  backlight    : ").append(light)
+                    .append(driver.legacyLightsOn
+                            ? " -- held on by the first-generation switch" : "")
+                    .append('\n');
+        }
         out.append("  tiling in 3D : ").append(tilingNote3D).append('\n');
         out.append("  tiling now   : ").append(tilingNote).append('\n');
         out.append("  view slide   : ").append(slideNote).append('\n');
@@ -705,6 +721,7 @@ public final class PanelDriver {
             // for the reason given in applyState.
             applyBrightness(false);
             mainHandler.removeCallbacks(trackerWatch);
+            legacyBacklight(false);
             sdk.enableBacklight(false);
             sdk.enableFaceTracking(false);
             lendCameraToTracker(false);
@@ -737,6 +754,9 @@ public final class PanelDriver {
 
         driver.applyBrightness(false);
         mainHandler.removeCallbacks(driver.trackerWatch);
+        // Whatever was lit the first-generation way goes back to 2D with the stream. A
+        // panel left in 3D weaves whatever is on screen next, which is not ours to leave.
+        driver.legacyBacklight(false);
         driver.lendCameraToTracker(false);
         driver.stopConversion();
         try {
@@ -1022,6 +1042,8 @@ public final class PanelDriver {
             applyBrightness(true);
         } else {
             mainHandler.removeCallbacks(trackerWatch);
+            // Hand the panel back as it was found. See legacyBacklight.
+            legacyBacklight(false);
         }
         applyTiling();
     }
@@ -1167,6 +1189,16 @@ public final class PanelDriver {
                         }
                         announce(com.limelight.R.string.leia_tracking_no_face);
                         noteFace();
+                    } else if (!legacyLightsOn
+                            && faceSamples >= FACE_SAMPLES_BEFORE_LEGACY_LIGHTS) {
+                        // Still dark, so CNSDK's own switch is not holding. There is a
+                        // second one on these devices, the first-generation framework
+                        // library, and on the nubia Pad 3D it is known to work: the Lume
+                        // Pad 1 build of this app, which has no face tracking at all and
+                        // asks for nothing else, lit that very panel. CNSDK keeps the
+                        // weave; this only decides whether the panel is lit for it.
+                        legacyBacklight(true);
+                        noteFace();
                     } else if (remedies.indexOf("runtime") < 0
                             && faceSamples >= FACE_SAMPLES_BEFORE_RUNTIME) {
                         // The tracker can run in the Leia system service or inside this
@@ -1182,6 +1214,42 @@ public final class PanelDriver {
             }
         }
     };
+
+    /**
+     * The first-generation panel's backlight switch, used only as a way back when CNSDK's
+     * own is being overruled. It is a framework shared library on the device, declared
+     * optional in the manifest, so on a device without it this does nothing.
+     *
+     * The backlight is device-wide state, like the SR lens on a desktop panel: left in 3D
+     * it follows whatever is on screen next. So anything switched on here is switched back
+     * when 3D ends.
+     */
+    private void legacyBacklight(boolean on) {
+        if (!on && !legacyLightsOn) {
+            return;
+        }
+        try {
+            if (legacyLights == null) {
+                legacyLights = com.leia.android.lights.LeiaSDK.getDisplayManager(appContext);
+            }
+            if (legacyLights == null) {
+                remedies += " no first-generation backlight switch here;";
+                return;
+            }
+            legacyLights.requestBacklightMode(on
+                    ? com.leia.android.lights.LeiaDisplayManager.BacklightMode.MODE_3D
+                    : com.leia.android.lights.LeiaDisplayManager.BacklightMode.MODE_2D);
+            legacyLightsOn = on;
+            Log.w(TAG, "Backlight set to " + (on ? "3D" : "2D")
+                    + " through the first-generation switch");
+            if (on) {
+                remedies += " lit it the first-generation way;";
+            }
+        } catch (Throwable t) {
+            remedies += " first-generation backlight would not switch (" + t + ");";
+            Log.w(TAG, "Could not use the first-generation backlight switch: " + t);
+        }
+    }
 
     /** Writes down what the tracker has actually seen, for the report. */
     private void noteFace() {

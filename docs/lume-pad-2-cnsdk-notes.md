@@ -437,14 +437,28 @@ I/ActivityManager: Process com.leia.headtrackingservice... has died
 
 그래서 아무도 못 본 채 시간이 지나면 세 단계로 손을 쓴다(각각 한 번씩, `PanelDriver.trackerWatch`):
 
-1. **4초** — `enableFaceTracking(false/true)` 로 다시 요청. 서비스의 포그라운드 세션을 새로 열게 해서
-   카메라 거절을 푼다.
-2. **8초** — 런타임 교체. `FaceTrackingRuntime.InService` ↔ `InApp`. 시스템 서비스가 카메라를 못 열면
-   앱 안에서 도는 추적기는 이 앱이 이미 들고 있는 카메라 권한을 쓴다.
-   `isFaceTrackingRuntimeSupported` 는 0.6 이 `(runtime)`, 0.8/0.10 이 `(runtime, context)` 로
-   서명이 달라 리플렉션으로 부른다.
-3. **12초** — `enableNoFaceMode(false)`. 백라이트를 켜 둔 채 기본 머리 위치로 위빙한다. 정면에 앉아
+안전한 것부터, 위험한 것은 맨 뒤로:
+
+1. **확인 4회째** — `enableFaceTracking(false/true)` 로 다시 요청. 서비스의 포그라운드 세션을 새로
+   열게 해서 카메라 거절을 푼다.
+2. **8회째** — `enableNoFaceMode(false)`. 백라이트를 켜 둔 채 기본 머리 위치로 위빙한다. 정면에 앉아
    있는 사람에게는 이쪽이 평면 겹침보다 낫다. 화면에 안내도 띄운다.
+3. **12회째 — 1세대 백라이트 스위치.** 그래도 어두우면 CNSDK 의 스위치가 안 듣는 것이다. 같은 기기에
+   스위치가 하나 더 있다: 프레임워크 공유 라이브러리 `com.leia.android.lights` 의
+   `LeiaDisplayManager.requestBacklightMode(MODE_3D)`. **누비아 패드 3D 에서 이게 된다는 증거가
+   이미 있다** — 얼굴추적이라는 개념 자체가 없는 LP1 빌드가 그 기기에서 3D 백라이트를 켰다(1차 보고).
+   위빙은 그대로 CNSDK 가 하고, 이건 패널에 불이 들어오는지만 정한다. 매니페스트에
+   `<uses-library com.leia.android.lights required=false>` 가 있어야 클래스가 로드된다(CNSDK
+   플레이버 셋 다 추가함). **백라이트는 기기 전역 상태**라 3D 를 끄거나 onPause·shutdown 에서
+   `MODE_2D` 로 반드시 되돌린다 — 안 그러면 다음에 뜨는 화면이 위빙된 채로 남는다.
+4. **18회째(≈2분)** — 런타임 교체. `FaceTrackingRuntime.InService` ↔ `InApp`. 시스템 서비스가
+   카메라를 못 열면 앱 안에서 도는 추적기는 이 앱이 이미 들고 있는 카메라 권한을 쓴다.
+   `isFaceTrackingRuntimeSupported` 는 0.6 이 `(runtime)`, 0.8/0.10 이 `(runtime, context)` 로
+   서명이 달라 리플렉션으로 부른다. **맨 뒤에 둔 이유**: APK 안에 추적 모델이 없을 수도 있는
+   네이티브 호출이고, 죽으면 스트림까지 같이 죽는다. 자바 try/catch 로는 네이티브 크래시를 못 막는다.
+
+> 리포트에 `backlight : 2D (off)` 로 찍히면 NoFaceMode 가 껐다는 뜻이다(`sdk.getBacklight()`,
+> 0.6·0.8·0.10 모두 있음). 이 한 줄이 "위빙이 틀렸나"와 "불이 꺼졌나"를 가른다.
 
 `isFaceTrackingInFatalError()` 는 **0.6 에만 있다**(코드·메시지). 리플렉션으로 불러 리포트에 싣는다.
 
