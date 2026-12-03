@@ -129,8 +129,10 @@ public final class PanelDriver {
     private static final String TRACKER_PACKAGE = "com.leia.headtrackingservice";
     private static final String TRACKER_SERVICE = "com.leia.headtrackingservice.HeadTrackingService";
     private static final int FACE_SAMPLES_BEFORE_REASK = 4;
-    private static final int FACE_SAMPLES_BEFORE_RUNTIME = 8;
-    private static final int FACE_SAMPLES_BEFORE_NO_FACE = 12;
+    private static final int FACE_SAMPLES_BEFORE_NO_FACE = 8;
+    // Counted in looks, not seconds: the first ten are a second apart and the rest ten
+    // seconds, so this lands around two minutes in. Late on purpose -- see the ladder.
+    private static final int FACE_SAMPLES_BEFORE_RUNTIME = 18;
     private android.content.ServiceConnection trackerLease;
 
     private PanelDriver(LeiaSDK sdk) {
@@ -659,8 +661,11 @@ public final class PanelDriver {
         float amount = convergenceAmount();
         try {
             view.setReconvergenceAmount(amount, convergenceZoom());
-            // Read back, because a setting the connector quietly drops looks exactly like
-            // one the panel ignores, and from a photograph the two cannot be told apart.
+            // Read back what the panel kept. This catches a value the SDK clamped or
+            // refused on the way in -- it does NOT prove the weave uses it, since the
+            // config is only a holder and hands back whatever was last put in. Whether the
+            // shader honours it at all depends on a compile-time switch in CNSDK
+            // (ENABLE_RECONVERGENCE) that cannot be read from here.
             float got;
             try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
                 got = config.getReconvergenceAmount();
@@ -668,7 +673,7 @@ public final class PanelDriver {
             slideNote = "asked " + amount + ", panel holds " + got
                     + ", zoom " + convergenceZoom()
                     + (eyeSwap ? ", eyes swapped" : "")
-                    + (Math.abs(got - amount) > 0.001f ? " -- NOT TAKEN" : "");
+                    + (Math.abs(got - amount) > 0.001f ? " -- CHANGED ON THE WAY IN" : "");
             Log.i(TAG, "Panel convergence slide: " + slideNote);
         } catch (Throwable t) {
             slideNote = "could not be set: " + t;
@@ -941,13 +946,11 @@ public final class PanelDriver {
         } catch (Throwable t) {
             Log.w(TAG, "Could not set single view mode: " + t);
         }
-        boolean singleViewTook = !singleView;
         try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
             config.setNumTiles(split ? 2 : 1, 1);
             config.setScaleType(scale);
             // Which half is shown on its own. Swapped eyes mean the other one.
             config.setSingleViewIndex(eyeSwap ? 1 : 0);
-            singleViewTook = config.getSingleViewMode() == singleView;
             com.leia.core.Vector2i size = config.getSourceSize();
             tilingNote = "tiles " + config.getNumTilesX() + "x" + config.getNumTilesY()
                     + ", frame " + sourceWidth + "x" + sourceHeight
@@ -963,19 +966,11 @@ public final class PanelDriver {
             tilingNote = "could not be set: " + t;
             Log.w(TAG, "Failed to set Leia tiling: " + t);
         }
-        if (!singleViewTook) {
-            // The panel would not show one half on its own. Rather than leave it weaving a
-            // pair with the 3D backlight off, which is a mush, fall back to the flat layout
-            // this used to have: both halves, shrunk, side by side.
-            try (InterlacedSurfaceViewConfigAccessor config = view.getConfig()) {
-                config.setNumTiles(1, 1);
-                config.setScaleType(ScaleType.FIT_CENTER);
-                tilingNote += " -- single view refused, fell back to one tile";
-                Log.w(TAG, "Panel refused single view mode; showing the pair flat");
-            } catch (Throwable t) {
-                Log.w(TAG, "Failed to fall back to one tile: " + t);
-            }
-        }
+        // There is no way to check that single view mode took: the config hands back what
+        // was put into it, and nothing reports what the shader did. If it is ignored the
+        // screen shows a weave with the 3D backlight off, which is a fine interference
+        // pattern rather than a picture -- distinctive enough to name in the report notes
+        // and ask about.
         if (enabled) {
             tilingNote3D = tilingNote;
         }
@@ -1138,7 +1133,10 @@ public final class PanelDriver {
                     announce(com.limelight.R.string.leia_tracking_active);
                 }
                 // Nobody seen, and the weave has nowhere to aim. Three things are worth
-                // trying, in order of how much they disturb, each once.
+                // trying, each once, safest first. The runtime change goes last on
+                // purpose: it is a native call into a tracker that may have no model
+                // inside this APK, and if it takes the app down it takes the stream with
+                // it. By then the step before has already put a usable picture back.
                 if (!seen && !viewerAnnounced) {
                     // Running but seeing nobody usually means its camera never opened (it
                     // is refused, not retried, by the service). Asking once more starts the
@@ -1150,20 +1148,14 @@ public final class PanelDriver {
                         sdk.enableFaceTracking(false);
                         sdk.enableFaceTracking(true);
                         remedies += " asked again;";
-                    } else if (remedies.indexOf("runtime") < 0
-                            && faceSamples >= FACE_SAMPLES_BEFORE_RUNTIME) {
-                        // The tracker can run in the Leia system service or inside this
-                        // process. If the service is the one that cannot open a camera,
-                        // the in-app runtime uses the camera right this app already holds.
-                        switchTrackerRuntime();
                     } else if (!noFaceModeOff && faceSamples >= FACE_SAMPLES_BEFORE_NO_FACE) {
-                        // Last resort, and the one that changes what is on screen. Seeing
-                        // nobody, the SDK turns the 3D backlight off by itself -- the log
-                        // says "NoFaceMode active setting backlight to off" -- and the
-                        // woven frame is then shown on a flat backlight, which reads as
-                        // one picture doubled. Keeping the backlight on at least weaves to
-                        // a default head position, which is 3D for a viewer sitting square
-                        // in front of the panel.
+                        // The one that changes what is on screen. Seeing nobody, the SDK
+                        // turns the 3D backlight off by itself -- the log says "NoFaceMode
+                        // active setting backlight to off" -- and the woven frame is then
+                        // shown on a flat backlight, which reads as one picture doubled.
+                        // Keeping the backlight on at least weaves to a default head
+                        // position, which is 3D for a viewer sitting square in front of
+                        // the panel.
                         noFaceModeOff = true;
                         try {
                             sdk.enableNoFaceMode(false);
@@ -1175,6 +1167,12 @@ public final class PanelDriver {
                         }
                         announce(com.limelight.R.string.leia_tracking_no_face);
                         noteFace();
+                    } else if (remedies.indexOf("runtime") < 0
+                            && faceSamples >= FACE_SAMPLES_BEFORE_RUNTIME) {
+                        // The tracker can run in the Leia system service or inside this
+                        // process. If the service is the one that cannot open a camera,
+                        // the in-app runtime uses the camera right this app already holds.
+                        switchTrackerRuntime();
                     }
                 }
                 // Often while the session settles, then just enough to show it is still alive.

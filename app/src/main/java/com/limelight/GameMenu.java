@@ -338,7 +338,12 @@ public class GameMenu implements Game.GameMenuCallbacks {
         builder.setTitle(getString(R.string.game_menu_adjust_3d));
         builder.setView(layout);
         builder.setPositiveButton(getString(R.string.game_menu_cancel), null);
-        builder.setOnCancelListener(dialog -> hideMenu());
+        // On the way out, not on every pixel of the drag, and however it was closed --
+        // a controller moving the bar never sends the end-of-touch the bar itself reports.
+        builder.setOnDismissListener(dialog -> {
+            game.save3DConvergence();
+            hideMenu();
+        });
 
         if (currentDialog != null) {
             currentDialog.dismiss();

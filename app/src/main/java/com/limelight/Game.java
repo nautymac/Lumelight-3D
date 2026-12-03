@@ -3476,7 +3476,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         if (leiaDisplay != null) {
             leiaDisplay.setConvergence(ratio);
         }
-        PreferenceConfiguration.setConvergenceRatio(this, ratio);
+    }
+
+    /**
+     * Writes the convergence back once the viewer has settled on a value. Dragging a bar
+     * sends a change a pixel, and each of those used to be a write to the preference file.
+     */
+    public void save3DConvergence() {
+        PreferenceConfiguration.setConvergenceRatio(this, prefConfig.convergence_ratio);
     }
 
     public boolean is3DEyeSwapped() {
