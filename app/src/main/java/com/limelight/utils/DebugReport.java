@@ -142,6 +142,8 @@ public final class DebugReport {
     private static final long HASH_LIMIT = 96L * 1024 * 1024;
     /** Entries listed per app, and property lines, before the listing is cut short. */
     private static final int ENTRY_LINES = 400;
+    /** How many of the files left out are named, so it is clear what is missing. */
+    private static final int DROPPED_NAMES = 25;
     private static final int PROP_LINES = 120;
 
     /** While one report is being built: when the inventory and the hashing must be done. */
@@ -515,6 +517,10 @@ public final class DebugReport {
     public static final class Harvest {
         /** Per file: name in the zip, a file to read, an apk to read from, the entry in it. */
         private final List<String[]> items = new ArrayList<>();
+        /** One line per file that did not fit, by name. */
+        private final List<String> dropped = new ArrayList<>();
+        /** What has been taken already, so the same file is not taken twice. */
+        private final java.util.Set<String> fingerprints = new java.util.HashSet<>();
         private final long started = System.currentTimeMillis();
         private String zipName = "";
         private File zip;
@@ -527,8 +533,22 @@ public final class DebugReport {
 
         private void add(String name, String path, String apk, String entry, long size) {
             long length = Math.max(0L, size);
+            // Every native library of an app turns up twice: once where the installer
+            // unpacked it, once inside the apk it came from. The first report took both
+            // and ran into the size ceiling with fifteen files still to go. One copy of
+            // each is enough, and the pair is told apart from a genuine namesake in
+            // another app by keeping the app's own name in the fingerprint.
+            int slash = name.indexOf('/');
+            String fingerprint = (slash < 0 ? "" : name.substring(0, slash)) + "|"
+                    + name.substring(name.lastIndexOf('/') + 1) + "|" + length;
+            if (!fingerprints.add(fingerprint)) {
+                return;
+            }
             if (bytes + length > HARVEST_BYTES || outOfTime()) {
                 skipped++;
+                if (dropped.size() < DROPPED_NAMES) {
+                    dropped.add(name);
+                }
                 return;
             }
             items.add(new String[]{name, path, apk, entry});
@@ -575,6 +595,14 @@ public final class DebugReport {
             if (harvest.skipped > 0) {
                 out.append("    left out  : ").append(harvest.skipped)
                         .append(" files, past the size or the time budget\n");
+                for (String name : harvest.dropped) {
+                    out.append("      ").append(name).append('\n');
+                }
+                if (harvest.skipped > harvest.dropped.size()) {
+                    out.append("      (and ")
+                            .append(harvest.skipped - harvest.dropped.size())
+                            .append(" more)\n");
+                }
             }
         }
         out.append("    listing   : ").append(seconds(took))
@@ -615,8 +643,16 @@ public final class DebugReport {
             }
         }
         out.append("    native    : ").append(app.nativeLibraryDir).append('\n');
-        out.append(nativeLibs(app.nativeLibraryDir, name, harvest));
-        out.append(apkEntries(app.sourceDir, name, harvest));
+        // Listing this app's own apk is worth it -- it says which connector and which
+        // shaders went into the build that is running. Carrying it is not: it is the file
+        // that was just installed from here, and in the first report its fifty megabytes
+        // of OpenCV and depth model pushed the panel's own files out of the bundle.
+        Harvest carry = name.equals(context.getPackageName()) ? null : harvest;
+        if (carry == null) {
+            out.append("    gathering : skipped, this is the app itself\n");
+        }
+        out.append(nativeLibs(app.nativeLibraryDir, name, carry));
+        out.append(apkEntries(app.sourceDir, name, carry));
         return out.toString();
     }
 
@@ -669,14 +705,20 @@ public final class DebugReport {
         if (dir == null) {
             return "";
         }
+        File folder = new File(dir);
+        if (!folder.exists()) {
+            // Which is an answer, not a failure: the app has no unpacked native library,
+            // so whatever it offers is Java. The Leia display service is like this.
+            return "    native so : (no such folder -- this app unpacked no native library)\n";
+        }
         File[] files;
         try {
-            files = new File(dir).listFiles();
+            files = folder.listFiles();
         } catch (Throwable error) {
             files = null;
         }
         if (files == null) {
-            return "    native so : (the folder cannot be listed from here)\n";
+            return "    native so : (the folder is there but cannot be listed from here)\n";
         }
         StringBuilder out = new StringBuilder();
         for (File file : files) {

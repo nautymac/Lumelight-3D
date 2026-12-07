@@ -495,6 +495,35 @@ I/ActivityManager: Process com.leia.headtrackingservice... has died
   있어서, Download 의 `.txt` 쪽에만 붙는다. 같은 내용을 두 군데서 비교할 때 헷갈리지 말 것.
 - `cacheDir/reports` 에 zip 이 쌓이면 수십 MB씩 먹는다 → `prune()` 이 2일 지난 zip 을 지운다.
 
+### 추적 카메라는 특권 앱 전용 — InApp 런타임은 불가 (2026-12-06 리포트)
+
+전수조사 리포트의 속성값에 답이 있었다:
+
+```
+[persist.vendor.camera.privapp.list]: [com.leia,com.zte.burntest.camera,com.zte.zftdoctor,com.leiainc,com.android.systemui]
+[vendor.camera.aux.packagelist]:      [같은 목록]
+```
+
+눈 추적용 카메라는 **보조(aux) 카메라이고 ROM 이 특권 패키지에만 연다.** 우리 앱은 그 목록에 없고
+들어갈 수도 없다 → `FaceTrackingRuntime.InApp` 으로 바꿔도 열 카메라가 없다. 그래서 눈추적 사다리의
+4번째 단계(런타임 교체)를 **제거했다**(v1.3.4). 남은 세 단계는 추적기 재요청 → `enableNoFaceMode(false)`
+→ 1세대 백라이트 점등이고, 실기에서 이 조합으로 `seen 152 / 189 looks` 가 나왔다.
+`-- cameras --` 에 카메라가 0·1 둘만 보이는 것도 같은 이유다(추적 카메라는 우리에게 안 보인다).
+
+덤으로 같은 리포트에서 확인된 것:
+
+- `com.leialoft.display.config` 는 **APK 9.9MB 가 `classes.dex` 하나뿐**이고 `lib/arm64` 폴더가 아예 없다.
+  0.8 로더가 이 기기에서 실패하는 이유가 추론이 아니라 확인됐다 — 불러올 네이티브 코어가 존재하지 않는다.
+- `/system/framework/vendor.leia.hardware.leiadisp-V1.0-java.jar`(31KB, 읽힘)와
+  `init.svc.leiadisp-hal-1-0: running` → 디스플레이용 **벤더 HAL + 자바 인터페이스**가 기기에 있다.
+  CNSDK 없이 패널을 건드리는 세 번째 경로(1세대 lights 다음)지만 지금은 쓸 일이 없다.
+- 전수조사 실측: **listing 0.9초 + packing 4.1초, zip 96MB**. 60초 상한의 1/12. 다만 199.8MB 로
+  200MB 상한에 걸려 15개가 빠졌는데, 원인은 **같은 `.so` 를 두 번 담은 것**(`nativeLibraryDir` + APK 안
+  `lib/arm64-v8a/`)과 **우리 앱 자신의 APK**(opencv 23MB·midas 17MB)까지 담은 것이었다 → v1.3.4 에서
+  앱 이름+파일명+크기로 중복 제거하고 자기 APK 는 목록만 남긴다. 빠진 파일은 이제 이름까지 적힌다.
+- 스트림이 끝나면 드라이버를 놓기 때문에 `backlight :` 줄이 사라졌다 → v1.3.4 는 `tilingNote3D` 처럼
+  마지막 값(그리고 3D 중의 값)을 static 으로 기억해 `backlight 3D :` / `backlight :` 두 줄로 적는다.
+
 ## 10. CNSDK 자체 변환은 쓸 수 있나 — 부분적으로만
 
 SDK에 2D→3D 변환 API가 있다. 기대할 만한 이름인데, 실제로 동작하는 것과 껍데기인 것이 갈린다.

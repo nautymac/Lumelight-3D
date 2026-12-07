@@ -120,6 +120,11 @@ public final class PanelDriver {
     // The first-generation panel's backlight switch, held only once it has been needed.
     private com.leia.android.lights.LeiaDisplayManager legacyLights;
     private boolean legacyLightsOn;
+    // Read while the panel is in hand and kept afterwards, because a report is always sent
+    // once the stream is over and by then the driver has been let go. This line is what
+    // separates "the weave is wrong" from "the lamp was off", so it must survive.
+    private static String lightNote = "not read yet";
+    private static String lightNote3D = "not read while 3D was on";
 
     // The tracker runs in a system service of its own, and Android only lets a service use
     // the camera while something in front lends it the right: a service CNSDK brings up
@@ -134,9 +139,6 @@ public final class PanelDriver {
     private static final int FACE_SAMPLES_BEFORE_REASK = 4;
     private static final int FACE_SAMPLES_BEFORE_NO_FACE = 8;
     private static final int FACE_SAMPLES_BEFORE_LEGACY_LIGHTS = 12;
-    // Counted in looks, not seconds: the first ten are a second apart and the rest ten
-    // seconds, so this lands around two minutes in. Late on purpose -- see the ladder.
-    private static final int FACE_SAMPLES_BEFORE_RUNTIME = 18;
     private android.content.ServiceConnection trackerLease;
 
     private PanelDriver(LeiaSDK sdk) {
@@ -378,18 +380,8 @@ public final class PanelDriver {
         out.append("  camera grant : ").append(cameraNote).append('\n');
         out.append("  face tracker : ").append(trackerNote).append('\n');
         out.append("  faces seen   : ").append(faceNote).append('\n');
-        if (driver != null) {
-            String light;
-            try {
-                light = driver.sdk.getBacklight() ? "3D (on)" : "2D (off)";
-            } catch (Throwable t) {
-                light = "could not be read: " + t;
-            }
-            out.append("  backlight    : ").append(light)
-                    .append(driver.legacyLightsOn
-                            ? " -- held on by the first-generation switch" : "")
-                    .append('\n');
-        }
+        out.append("  backlight 3D : ").append(lightNote3D).append('\n');
+        out.append("  backlight    : ").append(lightNote).append('\n');
         out.append("  tiling in 3D : ").append(tilingNote3D).append('\n');
         out.append("  tiling now   : ").append(tilingNote).append('\n');
         out.append("  view slide   : ").append(slideNote).append('\n');
@@ -1150,15 +1142,23 @@ public final class PanelDriver {
                 Log.i(TAG, "Viewer " + (seen ? "at " + lastFace : "not seen")
                         + " (sample " + faceSamples + ")");
                 noteFace();
+                rememberBacklight();
                 if (seen && !viewerAnnounced) {
                     viewerAnnounced = true;
                     announce(com.limelight.R.string.leia_tracking_active);
                 }
                 // Nobody seen, and the weave has nowhere to aim. Three things are worth
-                // trying, each once, safest first. The runtime change goes last on
-                // purpose: it is a native call into a tracker that may have no model
-                // inside this APK, and if it takes the app down it takes the stream with
-                // it. By then the step before has already put a usable picture back.
+                // trying, each once, safest first.
+                //
+                // There used to be a fourth: moving tracking from the Leia system service
+                // into this process. The device's own report settled that it cannot work.
+                // The tracking camera is an auxiliary one, and the ROM keeps it to
+                // privileged packages -- persist.vendor.camera.privapp.list reads
+                // "com.leia,com.zte.burntest.camera,com.zte.zftdoctor,com.leiainc,
+                // com.android.systemui". This app is not among them and cannot be, so an
+                // in-app tracker has no camera to open. It was also the one rung that
+                // called into a native tracker that may carry no model here, which would
+                // have taken the stream down with the app. Gone.
                 if (!seen && !viewerAnnounced) {
                     // Running but seeing nobody usually means its camera never opened (it
                     // is refused, not retried, by the service). Asking once more starts the
@@ -1199,12 +1199,6 @@ public final class PanelDriver {
                         // weave; this only decides whether the panel is lit for it.
                         legacyBacklight(true);
                         noteFace();
-                    } else if (remedies.indexOf("runtime") < 0
-                            && faceSamples >= FACE_SAMPLES_BEFORE_RUNTIME) {
-                        // The tracker can run in the Leia system service or inside this
-                        // process. If the service is the one that cannot open a camera,
-                        // the in-app runtime uses the camera right this app already holds.
-                        switchTrackerRuntime();
                     }
                 }
                 // Often while the session settles, then just enough to show it is still alive.
@@ -1252,6 +1246,20 @@ public final class PanelDriver {
     }
 
     /** Writes down what the tracker has actually seen, for the report. */
+    /** Reads the lamp while the panel is in hand, so the report can say so afterwards. */
+    private void rememberBacklight() {
+        try {
+            lightNote = (sdk.getBacklight() ? "3D (on)" : "2D (off)")
+                    + (legacyLightsOn ? " -- held on by the first-generation switch" : "")
+                    + (enabled ? "" : " -- 3D was off when this was read");
+        } catch (Throwable t) {
+            lightNote = "could not be read: " + t;
+        }
+        if (enabled) {
+            lightNote3D = lightNote;
+        }
+    }
+
     private void noteFace() {
         String runtime;
         try {
@@ -1284,52 +1292,6 @@ public final class PanelDriver {
         } catch (Throwable t) {
             return "could not be read (" + t + ")";
         }
-    }
-
-    /**
-     * Moves tracking to the other runtime -- the Leia system service, or this process --
-     * in case the one in use is the reason nobody is seen. Which argument the support check
-     * takes differs between connector lines, so it too is asked for by name.
-     */
-    private void switchTrackerRuntime() {
-        try {
-            com.leia.sdk.FaceTrackingRuntime now = sdk.getFaceTrackingRuntime();
-            com.leia.sdk.FaceTrackingRuntime other =
-                    now == com.leia.sdk.FaceTrackingRuntime.InService
-                            ? com.leia.sdk.FaceTrackingRuntime.InApp
-                            : com.leia.sdk.FaceTrackingRuntime.InService;
-            if (!runtimeSupported(other)) {
-                remedies += " " + other + " runtime not supported;";
-                noteFace();
-                return;
-            }
-            sdk.enableFaceTracking(false);
-            sdk.setFaceTrackingRuntime(other);
-            sdk.enableFaceTracking(true);
-            sdk.startFaceTracking(true);
-            Log.w(TAG, "Nobody seen on the " + now + " tracker; moved to " + other);
-            remedies += " moved to the " + other + " runtime;";
-        } catch (Throwable t) {
-            remedies += " runtime would not change (" + t + ");";
-        }
-        noteFace();
-    }
-
-    private boolean runtimeSupported(com.leia.sdk.FaceTrackingRuntime runtime) {
-        for (java.lang.reflect.Method m : com.leia.sdk.LeiaSDK.class.getMethods()) {
-            if (!"isFaceTrackingRuntimeSupported".equals(m.getName())) {
-                continue;
-            }
-            try {
-                Object answer = m.getParameterTypes().length == 1
-                        ? m.invoke(null, runtime)
-                        : m.invoke(null, runtime, appContext);
-                return Boolean.TRUE.equals(answer);
-            } catch (Throwable t) {
-                return false;
-            }
-        }
-        return false;
     }
 
     private void announce(final int text) {
