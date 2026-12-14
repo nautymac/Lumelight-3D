@@ -76,6 +76,11 @@ flat.
   through `onPause`, which the PICO driver undoes. The stream itself keeps running until `onStop`.
 - Keys and gamepad input go to whichever window has the focus, which is the screen once the
   viewer looks at it. `PicoScreenActivity` passes them on to the stream.
+- **Pinching on the picture is a direct mouse on the PC.** PICO OS turns "look at a spot and
+  pinch" into an ordinary pointer on the window; the screen reports it as a fraction of the
+  picture and `Game.handleScreenPointer` sends the cursor there with the left button down
+  until the pinch is let go. This ignores the touch mode setting on purpose. Left button
+  only for now. The self-test draws a ring where the pinch landed.
 - The screen opens above the app's window (`Placement.top`), not on top of it.
 - A plain Android launcher activity and a Spatial SDK window registered from `Application`
   coexist; no `DefaultWindowContainer` is needed.
@@ -84,8 +89,10 @@ flat.
 
 Checked on the emulator: build, launch, PC discovery, the screen opening above the app window,
 per-eye split (side by side and top-bottom), frame updates at 30 fps, the stream screen reaching
-"starting connection" with the screen's surface, converter bridge up to `initAlgorithm`.
+"starting connection" with the screen's surface, converter bridge up to `initAlgorithm`, eye and
+pinch input on the app's buttons, on the screen's layout switch and on the picture (the ring
+lands where the pinch was aimed).
 
-Not checked: a real stream (needs a paired PC), the converter producing pairs (needs a headset),
-input from a gamepad while the screen has the focus, decoder behaviour when the screen window is
-closed mid-stream.
+Not checked: a real stream (needs a paired PC), so also the pinch actually moving the PC's
+cursor; the converter producing pairs (needs a headset); input from a gamepad while the screen
+has the focus; decoder behaviour when the screen window is closed mid-stream.

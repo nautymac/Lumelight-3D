@@ -13,7 +13,7 @@
     <string name="render_mode_2d">As sent (the PC sends 3D, or flat)</string>
     <string name="render_mode_3d_sbs">2D to 3D (the headset converts)</string>
 
-    <string name="pico_stream_view_hint">The picture is in the 3D screen window.\nThis window takes touch, mouse and keyboard for the stream.</string>
+    <string name="pico_stream_view_hint">The picture is in the 3D screen window.\nLook at a spot on it and pinch to click there on the PC; hold the pinch to drag.\nThis window also takes touch, mouse and keyboard for the stream.</string>
     <string name="pico_screen_closed">The 3D screen was closed, so the stream was ended.</string>
     <string name="pico_converter_needs_restart">2D to 3D is not available. Set 3D Source to \"As sent\" and connect again.</string>
 

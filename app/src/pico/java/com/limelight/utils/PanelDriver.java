@@ -10,6 +10,7 @@ import android.view.Surface;
 import android.view.View;
 import android.widget.Toast;
 
+import com.limelight.Game;
 import com.limelight.R;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.StreamContainer;
@@ -27,7 +28,8 @@ import java.lang.ref.WeakReference;
  * right. The split of work:
  *
  *   this class   : open the screen for a stream, pass its surface to the decoder, relay 3D
- *                  on/off and the input that lands on the screen window
+ *                  on/off and the input that lands on the screen window (keys, gamepad, and
+ *                  pinches on the picture, which become a direct mouse on the PC)
  *   :picostereo  : the window, the per-eye panel, and the headset's own 2D-to-3D converter
  *
  * Two settings are read here rather than passed in, because the shared code describes them in
@@ -225,6 +227,14 @@ public final class PanelDriver {
             // Before the first surface the screen simply carries on flat. After it, the
             // decoder cannot be moved, so the stream is left as it is.
             return false;
+        }
+
+        @Override
+        public boolean onTouch(int action, float x, float y) {
+            // A pinch on the picture is a direct mouse on the PC: click where one looks.
+            Activity activity = activityRef.get();
+            return activity instanceof Game
+                    && ((Game) activity).handleScreenPointer(action, x, y);
         }
 
         @Override

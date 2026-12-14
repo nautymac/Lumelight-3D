@@ -3585,6 +3585,56 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         return handleMotionEvent(view, event);
     }
 
+    private boolean screenPointerDown = false;
+
+    /**
+     * A pointer that names a spot on the picture itself rather than on a view of this window.
+     *
+     * The PICO headset's stereo screen reports where the viewer pinched as a fraction of the
+     * picture one eye sees. It is taken as a direct mouse whatever the touch mode setting says,
+     * because looking at a spot and pinching only makes sense as "click there": the cursor
+     * goes to that spot, pinching presses the left button and letting go releases it. So a
+     * pinch is a click, and a pinch that moves is a drag.
+     *
+     * The fraction is used for the whole frame even when the frame holds two eyes side by
+     * side. A game made stereo by an injector still does its mouse arithmetic for the full
+     * frame; only the final picture is squeezed into halves.
+     *
+     * @param action MotionEvent.ACTION_DOWN, ACTION_MOVE, ACTION_UP or ACTION_CANCEL
+     * @param xFraction 0 at the left edge of the picture, 1 at the right
+     * @param yFraction 0 at the top, 1 at the bottom
+     */
+    public boolean handleScreenPointer(int action, float xFraction, float yFraction) {
+        if (conn == null || !connected) {
+            return false;
+        }
+        final short reference = 16383;
+        short x = (short) Math.round(Math.max(0f, Math.min(1f, xFraction)) * reference);
+        short y = (short) Math.round(Math.max(0f, Math.min(1f, yFraction)) * reference);
+        switch (action) {
+            case MotionEvent.ACTION_DOWN:
+                conn.sendMousePosition(x, y, reference, reference);
+                conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT);
+                screenPointerDown = true;
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                conn.sendMousePosition(x, y, reference, reference);
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (action == MotionEvent.ACTION_UP) {
+                    conn.sendMousePosition(x, y, reference, reference);
+                }
+                if (screenPointerDown) {
+                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+                    screenPointerDown = false;
+                }
+                return true;
+            default:
+                return false;
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouch(View view, MotionEvent event) {

@@ -12,7 +12,7 @@
     <string name="render_mode_2d">받은 그대로 (PC가 3D를 보내거나 평면)</string>
     <string name="render_mode_3d_sbs">2D→3D (헤드셋이 변환)</string>
 
-    <string name="pico_stream_view_hint">화면은 3D 화면 창에 나옵니다.\n이 창은 스트림의 터치·마우스·키보드 입력을 받습니다.</string>
+    <string name="pico_stream_view_hint">화면은 3D 화면 창에 나옵니다.\n화면의 한 곳을 보고 꼬집으면 PC에서 그 자리를 클릭합니다. 꼬집은 채 움직이면 끌기입니다.\n이 창도 스트림의 터치·마우스·키보드 입력을 받습니다.</string>
     <string name="pico_screen_closed">3D 화면을 닫아 스트림을 끝냈습니다.</string>
     <string name="pico_converter_needs_restart">2D→3D를 쓸 수 없습니다. 3D 소스를 "받은 그대로"로 바꾸고 다시 연결하세요.</string>
 
