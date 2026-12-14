@@ -17,4 +17,9 @@
     <string name="picostereo_test_mono">Flat (2D)</string>
     <string name="picostereo_test_convert">2D to 3D (headset converter)</string>
     <string name="picostereo_test_close">Close</string>
+    <string name="picostereo_test_make_sbs">Make a test video (side by side 3D)</string>
+    <string name="picostereo_test_make_mono">Make a test video (2D)</string>
+    <string name="picostereo_test_making">Writing %1$s to Movies/PicoStereoTest. It takes a few seconds.</string>
+    <string name="picostereo_test_made">Saved Movies/PicoStereoTest/%1$s. Open it in a player to check a real video.</string>
+    <string name="picostereo_test_make_failed">The test video could not be written: %1$s</string>
 </resources>

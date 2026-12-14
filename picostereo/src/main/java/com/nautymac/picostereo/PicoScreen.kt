@@ -124,6 +124,11 @@ class PicoScreen internal constructor(
             if (detached) return@runOnMain
             Log.i(PicoStereo.TAG, "reconfigure: $config")
             this.config = config
+            // The new frames have their own eye layout; what the viewer picked for the old
+            // ones (and any note about them) no longer applies.
+            layout = config.layout
+            stereoEnabled = true
+            note = null
             generation++
         }
 

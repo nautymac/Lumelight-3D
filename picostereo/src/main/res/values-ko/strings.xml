@@ -17,4 +17,9 @@
     <string name="picostereo_test_mono">평면 (2D)</string>
     <string name="picostereo_test_convert">2D→3D (헤드셋 변환)</string>
     <string name="picostereo_test_close">닫기</string>
+    <string name="picostereo_test_make_sbs">시험 영상 만들기 (좌우 3D)</string>
+    <string name="picostereo_test_make_mono">시험 영상 만들기 (2D)</string>
+    <string name="picostereo_test_making">Movies/PicoStereoTest에 %1$s 파일을 만드는 중입니다. 몇 초 걸립니다.</string>
+    <string name="picostereo_test_made">Movies/PicoStereoTest/%1$s 저장 완료. 플레이어에서 열어 실제 영상 재생을 확인하세요.</string>
+    <string name="picostereo_test_make_failed">시험 영상을 만들지 못했습니다: %1$s</string>
 </resources>

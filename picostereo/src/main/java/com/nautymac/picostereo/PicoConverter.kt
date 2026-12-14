@@ -6,7 +6,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.graphics.ImageFormat
-import android.graphics.PixelFormat
 import android.hardware.DataSpace
 import android.hardware.HardwareBuffer
 import android.media.Image
@@ -153,13 +152,14 @@ internal class PicoConverter(private val app: Context) {
             throw ConverterUnavailable("the converter could not be started: $cause", cause)
         }
 
-        // A decoder wants the opaque format it chooses itself; OpenGL needs a colour buffer.
-        val format = if (glProducer) PixelFormat.RGBA_8888 else ImageFormat.PRIVATE
+        // The opaque format takes whatever the producer writes: a decoder picks its own layout,
+        // and OpenGL writes RGBA or RGBX depending on the EGL config it happens to have. A
+        // reader fixed to one of those throws on the first frame of the other.
         val frames =
             ImageReader.newInstance(
                 width,
                 height,
-                format,
+                ImageFormat.PRIVATE,
                 MAX_IMAGES,
                 HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT,
             )
@@ -178,6 +178,14 @@ internal class PicoConverter(private val app: Context) {
             try {
                 source.acquireNextImage()
             } catch (e: IllegalStateException) {
+                null
+            } catch (e: UnsupportedOperationException) {
+                // The producer's buffers are of a kind the reader cannot take at all.
+                if (!stallReported) {
+                    stallReported = true
+                    Log.w(PicoStereo.TAG, "converter input rejected the frames", e)
+                    onStall?.invoke()
+                }
                 null
             } ?: return
         if (closed) {
