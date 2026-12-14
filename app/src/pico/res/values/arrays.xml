@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PICO headsets. The two lists mean something different here than on a panel:
+
+    - "3D Output" says how the two eyes sit in the frames the host sends (none, side by side,
+      top and bottom). The headset shows each half to its own eye; nothing is woven.
+    - "3D Source" picks between showing the frames as they come and having the headset's own
+      converter turn a flat stream into a pair. The depth model of the other builds is not used.
+-->
+<resources>
+
+    <string-array name="stereo_output_mode_names">
+        <item>@string/stereo_output_sbs</item>
+        <item>@string/stereo_output_interlaced_2v</item>
+        <item>@string/stereo_output_interlaced_4v</item>
+    </string-array>
+
+    <string-array name="stereo_output_mode_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
+    <string-array name="render_mode_names">
+        <item>@string/render_mode_2d</item>
+        <item>@string/render_mode_3d_sbs</item>
+    </string-array>
+
+    <string-array name="render_mode_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+
+</resources>

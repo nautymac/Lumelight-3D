@@ -14,6 +14,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
 
+import com.limelight.BuildConfig;
 import com.limelight.Game;
 import com.limelight.LimeLog;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -114,12 +115,20 @@ public class StreamContainer extends FrameLayout implements SurfaceHolder.Callba
         // Only hand over to the panel when its 3D is actually wanted. Picking the glasses
         // output on this build means the panel stays out of it, and the frame has to go down
         // the ordinary path or it arrives side by side with nothing to pull it apart.
-        if (mPanelDriver != null && mPanelDriver.ownsInterlacing() && prefConfig.stereoOutputMode != 0) {
+        //
+        // On a PICO headset the screen is the driver's for every stream, flat ones included:
+        // the picture is shown in the headset's stereo screen window, never in this view.
+        if (mPanelDriver != null && mPanelDriver.ownsInterlacing()
+                && (prefConfig.stereoOutputMode != 0 || BuildConfig.PICO_BUILD)) {
             // When the conversion runs, the frame handed over holds both eyes at full width
             // rather than squeezed into one frame's worth. A half-width eye would reach the
             // panel as a 16:9 scene in a 4:3 tile, and the panel has no way to know it was
             // ever any other shape, so it would show it squeezed.
-            boolean converting = renderMode != StreamMode.MODE_2D;
+            //
+            // Not on a PICO headset: its converter takes the decoder's frames as they are, so
+            // the depth model here is never started and the decoder is handed the driver's
+            // surface directly, whatever the 3D source setting says.
+            boolean converting = renderMode != StreamMode.MODE_2D && !BuildConfig.PICO_BUILD;
             if (converting) {
                 // Each eye is shaped like the panel, not like the stream, and the stream is
                 // centred inside it. The panel scales whatever it is handed to fill itself
@@ -174,7 +183,7 @@ public class StreamContainer extends FrameLayout implements SurfaceHolder.Callba
                 mPanelViewInUse = true;
                 addView(mSurfaceView, childParams);
 
-                if (renderMode != StreamMode.MODE_2D) {
+                if (converting) {
                     // The stream is converted to 3D before the panel ever sees it, so the
                     // renderer still runs -- it just draws into the panel's surface rather
                     // than on screen. Its own view is only here to own the GL thread, so it

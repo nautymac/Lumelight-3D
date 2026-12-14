@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Extras for PICO headsets (PICO OS 6).
+
+    The app keeps its ordinary activities; PICO OS shows them as flat windows. The one thing
+    added is the stereo screen window, which comes with the :picostereo module (its activity
+    and its <queries> are in that module's manifest). The application class is swapped for one
+    that registers that window when the process starts.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:name="com.limelight.PicoApplication"
+        tools:replace="android:name" />
+
+</manifest>

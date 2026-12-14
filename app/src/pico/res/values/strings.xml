@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wording for PICO headsets. The keys are the shared ones; what they describe is not. -->
+<resources>
+
+    <string name="title_stereo_output_mode">3D Layout of the Stream</string>
+    <string name="summary_stereo_output_mode">How the two eyes sit in the picture the PC sends. The headset shows each half to its own eye. It can also be changed under the picture while streaming.</string>
+    <string name="stereo_output_sbs">Flat (2D)</string>
+    <string name="stereo_output_interlaced_2v">Side by side (left | right)</string>
+    <string name="stereo_output_interlaced_4v">Top and bottom</string>
+
+    <string name="title_render_mode">3D Source</string>
+    <string name="summary_render_mode">As sent shows the stream as it is: pick this when the PC already sends side-by-side 3D. 2D to 3D has the headset turn a flat stream into 3D with its own converter.</string>
+    <string name="render_mode_2d">As sent (the PC sends 3D, or flat)</string>
+    <string name="render_mode_3d_sbs">2D to 3D (the headset converts)</string>
+
+    <string name="pico_stream_view_hint">The picture is in the 3D screen window.\nThis window takes touch, mouse and keyboard for the stream.</string>
+    <string name="pico_screen_closed">The 3D screen was closed, so the stream was ended.</string>
+    <string name="pico_converter_needs_restart">2D to 3D is not available. Set 3D Source to \"As sent\" and connect again.</string>
+
+</resources>

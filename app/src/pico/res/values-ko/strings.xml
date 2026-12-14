@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string name="title_stereo_output_mode">스트림의 3D 배치</string>
+    <string name="summary_stereo_output_mode">PC가 보내는 화면에 두 눈이 어떻게 들어 있는지 고릅니다. 헤드셋이 절반씩 각 눈에 보여 줍니다. 스트리밍 중에는 화면 아래에서도 바꿀 수 있습니다.</string>
+    <string name="stereo_output_sbs">평면 (2D)</string>
+    <string name="stereo_output_interlaced_2v">좌우 3D (왼쪽 | 오른쪽)</string>
+    <string name="stereo_output_interlaced_4v">상하 3D</string>
+
+    <string name="title_render_mode">3D 소스</string>
+    <string name="summary_render_mode">"받은 그대로"는 스트림을 그대로 보여 줍니다. PC가 이미 좌우 3D를 보낼 때 고르세요. "2D→3D"는 평면 스트림을 헤드셋의 변환 기능으로 3D로 바꿉니다.</string>
+    <string name="render_mode_2d">받은 그대로 (PC가 3D를 보내거나 평면)</string>
+    <string name="render_mode_3d_sbs">2D→3D (헤드셋이 변환)</string>
+
+    <string name="pico_stream_view_hint">화면은 3D 화면 창에 나옵니다.\n이 창은 스트림의 터치·마우스·키보드 입력을 받습니다.</string>
+    <string name="pico_screen_closed">3D 화면을 닫아 스트림을 끝냈습니다.</string>
+    <string name="pico_converter_needs_restart">2D→3D를 쓸 수 없습니다. 3D 소스를 "받은 그대로"로 바꾸고 다시 연결하세요.</string>
+
+</resources>

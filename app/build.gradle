@@ -36,6 +36,10 @@ android {
         // without stretching anything -- see PanelDriver.applyTiling. True of the 0.8 and
         // 0.10 lines; the nubia1 flavour's 0.6 connector sets it false.
         buildConfigField "boolean", "CNSDK_KEEPS_WIDE_SOURCE", "true"
+
+        // True only in the pico flavour, where the stream is shown on the headset's stereo
+        // screen window instead of in this app's own view. See StreamContainer.init.
+        buildConfigField "boolean", "PICO_BUILD", "false"
     }
 
     flavorDimensions.add("root")
@@ -186,6 +190,24 @@ android {
             buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "false"
             applicationIdSuffix ".leia.lumepad1"
         }
+
+        // PICO headsets on PICO OS 6 (Space Pro). Not a panel at all: each eye has its own
+        // display, so nothing is woven. The stream is decoded into a surface of the headset's
+        // stereo screen window (the :picostereo module, PICO Spatial SDK), which shows the
+        // left half of each frame to the left eye and the right half to the right. A flat
+        // stream can be turned into a pair by the headset's own 2D-to-3D converter. The app's
+        // own screens stay ordinary Android activities, which PICO OS shows as flat windows.
+        pico {
+            dimension "panel"
+            // Not a Leia panel, but the same answer to what LEIA_BUILD asks: the column
+            // alignment setting has nothing to steer here, so it is hidden.
+            buildConfigField "boolean", "LEIA_BUILD", "true"
+            buildConfigField "boolean", "FORCE_MAX_BRIGHTNESS", "false"
+            buildConfigField "boolean", "PICO_BUILD", "true"
+            // The Spatial SDK needs PICO OS 6.
+            minSdk 35
+            applicationIdSuffix ".pico"
+        }
     }
 
     sourceSets {
@@ -203,6 +225,21 @@ android {
             java.srcDirs += ['src/leiaLumepad/java']
             manifest.srcFile 'src/leiaLumepad/AndroidManifest.xml'
             res.srcDirs += ['src/leiaLumepad/res']
+        }
+    }
+
+    androidComponents {
+        beforeVariants(selector().all()) { variantBuilder ->
+            def flavours = variantBuilder.productFlavors.collect { it.second }
+            if (flavours.contains('pico')) {
+                // The rooted build stops at Android 7.1 and PICO OS 6 is Android 16.
+                if (flavours.contains('root')) {
+                    variantBuilder.enable = false
+                }
+                // The Spatial SDK and the converter bridge are reached by reflection; the
+                // shrinker has nothing to gain here and plenty to break.
+                variantBuilder.minifyEnabled = false
+            }
         }
     }
 
@@ -366,9 +403,24 @@ dependencies {
     leiaRedmagicImplementation 'com.leia:leiasdk:4.5.3'
     nubia1Implementation 'com.leia:leiasdk:4.5.3'
 
+    // PICO headsets: the stereo screen window and the bridge to the headset's own 2D-to-3D
+    // converter. Kotlin and Compose live in that module only.
+    picoImplementation project(':picostereo')
+
     // Unit test dependencies
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'androidx.test:core:1.7.0'
     testImplementation 'org.robolectric:robolectric:4.16'
     testImplementation 'org.mockito:mockito-core:5.19.0'
+}
+
+// The Spatial SDK ships its own builds of these Compose modules. Only the pico flavour has the
+// SDK on its classpath, so only its configurations are touched.
+configurations.configureEach { configuration ->
+    if (configuration.name.toLowerCase().contains('pico')) {
+        configuration.exclude group: 'androidx.compose.ui', module: 'ui'
+        configuration.exclude group: 'androidx.compose.ui', module: 'ui-graphics'
+        configuration.exclude group: 'androidx.compose.ui', module: 'ui-text'
+        configuration.exclude group: 'androidx.compose.foundation', module: 'foundation'
+    }
 }
