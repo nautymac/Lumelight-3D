@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lights up under the eyes or the controller's ray, so one can see what a pinch will hit. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <shape><solid android:color="#5A5E64" /><corners android:radius="20dp" /></shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape><solid android:color="#45484D" /><corners android:radius="20dp" /></shape>
+    </item>
+    <item android:state_focused="true">
+        <shape><solid android:color="#45484D" /><corners android:radius="20dp" /></shape>
+    </item>
+    <item>
+        <shape><solid android:color="#2F3134" /><corners android:radius="20dp" /></shape>
+    </item>
+</selector>

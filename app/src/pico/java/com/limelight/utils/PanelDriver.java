@@ -14,10 +14,18 @@ import com.limelight.Game;
 import com.limelight.R;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.ui.StreamContainer;
+import com.limelight.ui.StreamOverlay;
+import com.nautymac.picostereo.PicoButton;
+import com.nautymac.picostereo.PicoIcons;
+import com.nautymac.picostereo.PicoRow;
 import com.nautymac.picostereo.PicoScreen;
 import com.nautymac.picostereo.PicoStereo;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * PICO headset build of the panel driver.
@@ -30,6 +38,9 @@ import java.lang.ref.WeakReference;
  *   this class   : open the screen for a stream, pass its surface to the decoder, relay 3D
  *                  on/off and the input that lands on the screen window (keys, gamepad, and
  *                  pinches on the picture, which become a direct mouse on the PC)
+ *                  the bar under the picture (back, 3D, keyboard, right click, menu), and
+ *                  the stream's menus and messages, which would otherwise come up in the
+ *                  activity's window, behind the picture (StreamOverlay)
  *   :picostereo  : the window, the per-eye panel, and the headset's own 2D-to-3D converter
  *
  * Two settings are read here rather than passed in, because the shared code describes them in
@@ -74,6 +85,9 @@ public final class PanelDriver {
     private int layout = PicoScreen.LAYOUT_MONO;
     private int frameWidth;
     private int frameHeight;
+
+    // The next pinch on the picture is a right click.
+    private boolean rightClickNext;
 
     // 3D on/off. Game switches it off on its way through onPause; see onPause below.
     private boolean threeD = true;
@@ -154,6 +168,10 @@ public final class PanelDriver {
             screenNote = "opened for " + width + "x" + height + ", " + layoutName(layout)
                     + (converting ? ", 2D to 3D asked for" : "");
             Log.i(TAG, "Stereo screen " + screenNote);
+            rightClickNext = false;
+            StreamOverlay.setHost(new Overlay(screen));
+            screen.showStatus(context.getString(R.string.conn_establishing_msg));
+            updateBar();
 
             PicoStreamView view = new PicoStreamView(context);
             streamViewRef = new WeakReference<View>(view);
@@ -208,6 +226,7 @@ public final class PanelDriver {
         public void onScreenClosed() {
             screenNote = "closed by the viewer";
             screen = null;
+            StreamOverlay.setHost(null);
             Activity activity = activityRef.get();
             if (activity != null && !activity.isFinishing()) {
                 Toast.makeText(activity, R.string.pico_screen_closed, Toast.LENGTH_LONG).show();
@@ -233,8 +252,13 @@ public final class PanelDriver {
         public boolean onTouch(int action, float x, float y) {
             // A pinch on the picture is a direct mouse on the PC: click where one looks.
             Activity activity = activityRef.get();
-            return activity instanceof Game
-                    && ((Game) activity).handleScreenPointer(action, x, y);
+            boolean handled = activity instanceof Game
+                    && ((Game) activity).handleScreenPointer(action, x, y, rightClickNext);
+            if (rightClickNext && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+                rightClickNext = false;
+                updateBar();
+            }
+            return handled;
         }
 
         @Override
@@ -261,6 +285,180 @@ public final class PanelDriver {
                 return ((View.OnGenericMotionListener) activity).onGenericMotion(view, event);
             }
             return false;
+        }
+
+        @Override
+        public boolean onText(CharSequence text) {
+            Activity activity = activityRef.get();
+            return activity instanceof StreamContainer.InputCallbacks
+                    && ((StreamContainer.InputCallbacks) activity).handleCommitText(text);
+        }
+
+        @Override
+        public boolean onDeleteText(int before) {
+            Activity activity = activityRef.get();
+            return activity instanceof StreamContainer.InputCallbacks
+                    && ((StreamContainer.InputCallbacks) activity).handleDeleteSurroundingText(before, 0);
+        }
+    }
+
+    private String text(int id) {
+        return appContext.getString(id);
+    }
+
+    /**
+     * The bar is folded into one button, because a pinch on the picture belongs to the PC. The
+     * way back is inside it rather than always in sight: it ends the stream, and it would sit
+     * right under the PC's own taskbar.
+     */
+    private void updateBar() {
+        PicoScreen current = screen;
+        if (current == null) {
+            return;
+        }
+        List<PicoButton> back = Collections.singletonList(
+                new PicoButton(PicoIcons.BACK, text(R.string.pico_back), true, this::goBack));
+        List<PicoButton> rest = Arrays.asList(
+                new PicoButton(PicoIcons.STEREO, text(R.string.pico_3d), true, this::showLayouts),
+                new PicoButton(PicoIcons.KEYBOARD, text(R.string.pico_keyboard), true,
+                        current::toggleKeyboard),
+                new PicoButton(PicoIcons.RIGHT_CLICK, text(R.string.pico_right_click), true, () -> {
+                    rightClickNext = !rightClickNext;
+                    updateBar();
+                    if (rightClickNext) {
+                        current.showMessage(text(R.string.pico_right_click_hint));
+                    }
+                }, rightClickNext),
+                new PicoButton(PicoIcons.MENU, text(R.string.pico_menu), true, this::showMenu));
+        current.setBar(PicoScreen.BAR_HANDLE, back, rest);
+    }
+
+    private Game game() {
+        Activity activity = activityRef.get();
+        return activity instanceof Game ? (Game) activity : null;
+    }
+
+    /** Closes what is open beside the picture; with nothing open, goes back to the PC's apps. */
+    private void goBack() {
+        if (screen != null && screen.isPanelOpen()) {
+            screen.closePanel();
+        } else if (game() != null) {
+            game().disconnect();
+        }
+    }
+
+    private void showMenu() {
+        if (game() != null) {
+            game().showGameMenu(null);
+        }
+    }
+
+    private void showLayouts() {
+        PicoScreen current = screen;
+        if (current == null) {
+            return;
+        }
+        List<PicoRow> rows = new ArrayList<>();
+        if (converting) {
+            rows.add(PicoRow.text(text(R.string.pico_3d_converting)));
+            rows.add(PicoRow.toggle(text(R.string.pico_3d_show), threeD, () -> {
+                threeD = !threeD;
+                apply3D();
+                showLayouts();
+            }));
+        } else {
+            rows.add(PicoRow.text(text(R.string.pico_3d_explained)));
+            int[][] choices = {
+                    {PicoScreen.LAYOUT_MONO, R.string.stereo_output_sbs},
+                    {PicoScreen.LAYOUT_SBS, R.string.stereo_output_interlaced_2v},
+                    {PicoScreen.LAYOUT_TB, R.string.stereo_output_interlaced_4v}};
+            int shown = threeD ? layout : PicoScreen.LAYOUT_MONO;
+            for (int[] choice : choices) {
+                rows.add(PicoRow.option(text(choice[1]), choice[0] == shown, () -> {
+                    layout = choice[0];
+                    threeD = true;
+                    current.setLayout(layout);
+                    apply3D();
+                    showLayouts();
+                }));
+            }
+        }
+        current.showPanel(text(R.string.pico_3d), rows, null);
+    }
+
+    /** The stream's menus and messages, on the screen instead of behind it. */
+    private final class Overlay implements StreamOverlay.Host {
+        private final PicoScreen on;
+
+        Overlay(PicoScreen on) {
+            this.on = on;
+        }
+
+        @Override
+        public void showMenu(String title, List<String> labels, StreamOverlay.OnPick onPick,
+                             Runnable back) {
+            List<PicoRow> rows = new ArrayList<>();
+            for (int i = 0; i < labels.size(); i++) {
+                final int which = i;
+                rows.add(PicoRow.action(labels.get(i), "", () -> {
+                    on.closePanel();
+                    onPick.onPick(which);
+                }));
+            }
+            on.showPanel(title, rows, back);
+        }
+
+        @Override
+        public void hideMenu() {
+            on.closePanel();
+        }
+
+        @Override
+        public boolean isMenuOpen() {
+            return on.isPanelOpen();
+        }
+
+        @Override
+        public void ask(String title, String message, String yes, Runnable onYes) {
+            on.showPanel(title, Arrays.asList(
+                    PicoRow.text(message),
+                    PicoRow.action(yes, "", () -> {
+                        on.closePanel();
+                        onYes.run();
+                    }),
+                    PicoRow.action(text(R.string.no), "", on::closePanel)), null);
+        }
+
+        @Override
+        public void showNotice(String title, String message, Runnable onOk) {
+            on.showPanel(title, Arrays.asList(
+                    PicoRow.text(message),
+                    PicoRow.action(text(android.R.string.ok), "", () -> {
+                        on.closePanel();
+                        if (onOk != null) {
+                            onOk.run();
+                        }
+                    })), null);
+        }
+
+        @Override
+        public void showMessage(CharSequence message) {
+            on.showMessage(message.toString());
+        }
+
+        @Override
+        public void setStatus(String status) {
+            on.showStatus(status);
+        }
+
+        @Override
+        public void setPerformance(String figures) {
+            on.showInfo(figures);
+        }
+
+        @Override
+        public void toggleKeyboard() {
+            on.toggleKeyboard();
         }
     }
 
@@ -332,6 +530,7 @@ public final class PanelDriver {
 
     /** The stream is over: the screen window goes with it. */
     public static synchronized void shutdown() {
+        StreamOverlay.setHost(null);
         PanelDriver driver = instance;
         if (driver != null && driver.screen != null) {
             PicoScreen closing = driver.screen;

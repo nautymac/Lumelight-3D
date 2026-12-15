@@ -21,6 +21,7 @@ import android.widget.Toast;
 import com.limelight.binding.input.GameInputDevice;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.preferences.PreferenceConfiguration;
+import com.limelight.ui.StreamOverlay;
 import com.limelight.utils.KeyConfigHelper;
 import com.limelight.utils.KeyMapper;
 
@@ -64,6 +65,9 @@ public class GameMenu implements Game.GameMenuCallbacks {
 
     private AlertDialog currentDialog;
 
+    /** The controller the menu was opened with, for going back to it from a submenu. */
+    private GameInputDevice menuDevice;
+
     public GameMenu(Game game, Context dialogScreenContext) {
         this.game = game;
         this.dialogScreenContext = dialogScreenContext;
@@ -88,8 +92,10 @@ public class GameMenu implements Game.GameMenuCallbacks {
         if (game.isFinishing()) {
             return;
         }
-        // Check if the game window has focus again, if not try again after delay
-        if (!game.hasWindowFocus() && dialogScreenContext instanceof Game) {
+        // Check if the game window has focus again, if not try again after delay.
+        // Behind a stream overlay it never has the focus, and nothing there needs it.
+        if (StreamOverlay.host() == null
+                && !game.hasWindowFocus() && dialogScreenContext instanceof Game) {
             new Handler().postDelayed(() -> runWithGameFocus(runnable), TEST_GAME_FOCUS_DELAY);
             return;
         }
@@ -109,7 +115,29 @@ public class GameMenu implements Game.GameMenuCallbacks {
         }
     }
 
+    /** The same menu on the screen the viewer is looking at. Closing it is "cancel". */
+    private void showOnOverlay(StreamOverlay.Host overlay, String title, MenuOption[] options, Runnable back) {
+        List<String> labels = new ArrayList<>();
+        List<MenuOption> shown = new ArrayList<>();
+        for (MenuOption option : options) {
+            if (option.runnable != null) {
+                labels.add(option.label);
+                shown.add(option);
+            }
+        }
+        overlay.showMenu(title, labels, which -> run(shown.get(which)), back);
+    }
+
     private void showMenuDialog(String title, MenuOption[] options) {
+        showMenuDialog(title, options, () -> showMenu(menuDevice));
+    }
+
+    private void showMenuDialog(String title, MenuOption[] options, Runnable back) {
+        if (StreamOverlay.host() != null) {
+            showOnOverlay(StreamOverlay.host(), title, options, back);
+            return;
+        }
+
         int themeResId = game.getApplicationInfo().theme;
 
         Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
@@ -366,6 +394,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
     }
 
     public void showMenu(GameInputDevice device) {
+        menuDevice = device;
         List<MenuOption> options = new ArrayList<>();
 
         options.add(new MenuOption(getString(R.string.game_menu_disconnect), game::disconnect));
@@ -381,7 +410,11 @@ public class GameMenu implements Game.GameMenuCallbacks {
         options.add(new MenuOption(getString(R.string.game_menu_server_cmd), true,
                 () -> {
                     ArrayList<String> serverCmds = game.getServerCmds();
-                    if (serverCmds.isEmpty()) {
+                    if (serverCmds.isEmpty() && StreamOverlay.host() != null) {
+                        StreamOverlay.host().showNotice(
+                                getString(R.string.game_dialog_title_server_cmd_empty),
+                                getString(R.string.game_dialog_message_server_cmd_empty), null);
+                    } else if (serverCmds.isEmpty()) {
                         int themeResId = game.getApplicationInfo().theme;
                         Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
                         new AlertDialog.Builder(themedContext)
@@ -396,6 +429,21 @@ public class GameMenu implements Game.GameMenuCallbacks {
 
         options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard), true,
                 game::toggleKeyboard));
+
+        if (StreamOverlay.host() != null) {
+            // The rest of the menu works on what the activity draws over the stream in its own
+            // window (zoom, on-screen buttons, touch modes), and that window is out of sight.
+            options.add(new MenuOption(getString(R.string.game_menu_send_keys), this::showSpecialKeysMenu));
+            options.add(new MenuOption(getString(R.string.game_menu_task_manager), () -> sendKeys(new short[]{
+                    KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE})));
+            options.add(new MenuOption(getString(R.string.game_menu_toggle_hud), game::toggleHUD));
+            if (device != null) {
+                options.addAll(device.getGameMenuOptions());
+            }
+            showMenuDialog(getString(R.string.quick_menu_title),
+                    options.toArray(new MenuOption[options.size()]), null);
+            return;
+        }
 
         options.add(new MenuOption(getString(game.isZoomModeEnabled() ? R.string.game_menu_disable_zoom_mode : R.string.game_menu_enable_zoom_mode), true,
                 game::toggleZoomMode));
@@ -415,6 +463,9 @@ public class GameMenu implements Game.GameMenuCallbacks {
 
     @Override
     public void hideMenu() {
+        if (StreamOverlay.host() != null) {
+            StreamOverlay.host().hideMenu();
+        }
         if (currentDialog != null && currentDialog.isShowing()) {
             currentDialog.dismiss();
         }
@@ -423,6 +474,9 @@ public class GameMenu implements Game.GameMenuCallbacks {
 
     @Override
     public boolean isMenuOpen() {
+        if (StreamOverlay.host() != null) {
+            return StreamOverlay.host().isMenuOpen();
+        }
         return currentDialog != null && currentDialog.isShowing();
     }
 }

@@ -11,9 +11,53 @@
     <string name="summary_render_mode">"받은 그대로"는 스트림을 그대로 보여 줍니다. PC가 이미 좌우 3D를 보낼 때 고르세요. "2D→3D"는 평면 스트림을 헤드셋의 변환 기능으로 3D로 바꿉니다.</string>
     <string name="render_mode_2d">받은 그대로 (PC가 3D를 보내거나 평면)</string>
     <string name="render_mode_3d_sbs">2D→3D (헤드셋이 변환)</string>
-
-    <string name="pico_stream_view_hint">화면은 3D 화면 창에 나옵니다.\n화면의 한 곳을 보고 꼬집으면 PC에서 그 자리를 클릭합니다. 꼬집은 채 움직이면 끌기입니다.\n이 창도 스트림의 터치·마우스·키보드 입력을 받습니다.</string>
     <string name="pico_screen_closed">3D 화면을 닫아 스트림을 끝냈습니다.</string>
     <string name="pico_converter_needs_restart">2D→3D를 쓸 수 없습니다. 3D 소스를 "받은 그대로"로 바꾸고 다시 연결하세요.</string>
 
+    <string name="pico_stream_view_hint">PC 화면과 조작은 앞의 화면에 있습니다.</string>
+    <string name="pico_back">뒤로</string>
+    <string name="pico_back_arrow">← 뒤로</string>
+    <string name="pico_3d">3D 방식</string>
+    <string name="pico_keyboard">키보드</string>
+    <string name="pico_right_click">오른쪽 클릭</string>
+    <string name="pico_right_click_hint">다음 꼬집기는 오른쪽 클릭입니다.</string>
+    <string name="pico_menu">메뉴</string>
+    <string name="pico_3d_show">3D로 보기</string>
+    <string name="pico_3d_converting">헤드셋이 평면 화면을 3D로 바꾸고 있습니다. 바꾸지 않으려면 연결을 끊고 설정의 3D 소스를 \"받은 그대로\"로 고르세요.</string>
+    <string name="pico_3d_explained">PC가 보내는 화면에 두 눈이 어떻게 들어 있는지 고르세요.</string>
+    <string name="pico_settings">설정</string>
+    <string name="pico_add_pc">PC 추가</string>
+    <string name="pico_help">도움말</string>
+
+    <!-- The stream menu and its messages, which the shared translation leaves in English. -->
+    <string name="quick_menu_title">메뉴</string>
+    <string name="game_menu_disconnect">연결 끊기 (PC 프로그램은 그대로)</string>
+    <string name="game_menu_quit_session">PC 세션 종료</string>
+    <string name="game_menu_upload_clipboard">클립보드를 PC로 보내기</string>
+    <string name="game_menu_fetch_clipboard">PC 클립보드 가져오기</string>
+    <string name="game_menu_server_cmd">서버 명령</string>
+    <string name="game_menu_toggle_keyboard">키보드</string>
+    <string name="game_menu_send_keys">특수 키 보내기</string>
+    <string name="game_menu_task_manager">작업 관리자 열기</string>
+    <string name="game_menu_toggle_hud">성능 표시 켜기/끄기</string>
+    <string name="game_menu_cancel">취소</string>
+    <string name="game_menu_send_keys_ctrl_alt_shift_f1">Ctrl+Alt+Shift+F1 (모니터 전환)</string>
+    <string name="game_menu_send_keys_ctrl_alt_shift_f12">Ctrl+Alt+Shift+F12 (모니터 전환)</string>
+    <string name="game_menu_send_keys_shift_tab">Shift + Tab (Steam 오버레이)</string>
+    <string name="game_menu_send_keys_win">Win 키</string>
+    <string name="game_menu_send_keys_win_shift_left">Win + Shift + 왼쪽 (창을 옆 화면으로)</string>
+    <string name="game_dialog_title_quit_confirm">PC 세션을 종료할까요?</string>
+    <string name="game_dialog_message_quit_confirm">PC에서 실행 중인 프로그램이 끝납니다. 저장하지 않은 것이 있는지 확인하세요.</string>
+    <string name="game_dialog_title_server_cmd_empty">서버 명령 없음</string>
+    <string name="game_dialog_message_server_cmd_empty">PC에 Apollo가 설치돼 있고, 이 기기에 \"Server Command\" 권한이 있어야 합니다.</string>
+    <string name="send_clipboard_success">클립보드를 PC로 보냈습니다.</string>
+    <string name="send_clipboard_failed">"클립보드를 보내지 못했습니다: "</string>
+    <string name="get_clipboard_success">PC 클립보드를 가져왔습니다.</string>
+    <string name="get_clipboard_failed">"PC 클립보드를 가져오지 못했습니다: "</string>
+    <string name="clipboard_sync_unsupported">이 PC의 서버는 클립보드 공유를 지원하지 않습니다. Apollo 최신 버전이 필요합니다.</string>
+    <string name="error_msg_timeout">연결 시간이 초과됐습니다.</string>
+    <string name="error_msg_permission_denied">권한이 없습니다.</string>
+    <string name="permission_launch_app">앱 실행</string>
+    <string name="unlocking_or_starting">서버가 시작되거나 PC 잠금이 풀리는 중입니다. 잠시 기다려 주세요…</string>
+    <string name="wrong_import_format">가져온 파일의 형식이 맞지 않습니다.</string>
 </resources>

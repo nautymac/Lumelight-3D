@@ -24,6 +24,26 @@ decoder ──► headset 2D-to-3D converter ──► stereo screen surface    
 `picostereo/` is shared, file for file, with the PICO build of DepthFlix (`pico` branch of
 nautymac/DepthFlix, `app3d/picostereo`). Change it in one and copy it to the other.
 
+## The screen as the viewer has it (2026-12-15)
+
+The first version was a tablet's screens in windows: the picture opened above one's head and an
+empty control window stood straight ahead. Now:
+
+- **The picture is straight ahead**, one 16:9 window in front of the app's own, covering it.
+- **Under it is one small button.** A pinch on the picture is a click on the PC, so it cannot open
+  a bar. The button unfolds into back, 3D, keyboard, right click (for the next pinch) and menu.
+  Back closes an open panel first; with none open it ends the stream and returns to the apps. It
+  is kept inside the fold because it would otherwise sit right under the PC's taskbar.
+- **Nothing may be shown on the activity while a stream is open**: a dialog or toast there is
+  behind the picture. `StreamOverlay` carries the menu, questions, errors, progress, toasts and
+  performance figures to the screen. Only the PICO driver sets a host; without one, every other
+  device behaves as before.
+- The menu leaves out what works on the activity's own window (zoom, on-screen buttons, touch
+  modes, rotation).
+- **Every screen but the first has a back button** (`PicoBackButton`). A headset window has
+  neither Android's back button nor its gesture.
+- The PC and app lists and the settings use larger copies of their layouts in `src/pico/res`.
+
 ## Build and install
 
 ```
@@ -81,7 +101,11 @@ flat.
   picture and `Game.handleScreenPointer` sends the cursor there with the left button down
   until the pinch is let go. This ignores the touch mode setting on purpose. Left button
   only for now. The self-test draws a ring where the pinch landed.
-- The screen opens above the app's window (`Placement.top`), not on top of it.
+- The screen opens where PICO OS puts any window, straight ahead (`Placement.none`). Started
+  before the app's window has been placed (a cold start straight into a stream) it comes out
+  lower and tilted; from the app list it does not.
+- The bar and the panel are not focusable. If they take the focus, keys, the gamepad and the
+  on-screen keyboard no longer reach the screen window.
 - A plain Android launcher activity and a Spatial SDK window registered from `Application`
   coexist; no `DefaultWindowContainer` is needed.
 

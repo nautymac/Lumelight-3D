@@ -12,9 +12,21 @@
     <string name="summary_render_mode">As sent shows the stream as it is: pick this when the PC already sends side-by-side 3D. 2D to 3D has the headset turn a flat stream into 3D with its own converter.</string>
     <string name="render_mode_2d">As sent (the PC sends 3D, or flat)</string>
     <string name="render_mode_3d_sbs">2D to 3D (the headset converts)</string>
-
-    <string name="pico_stream_view_hint">The picture is in the 3D screen window.\nLook at a spot on it and pinch to click there on the PC; hold the pinch to drag.\nThis window also takes touch, mouse and keyboard for the stream.</string>
     <string name="pico_screen_closed">The 3D screen was closed, so the stream was ended.</string>
     <string name="pico_converter_needs_restart">2D to 3D is not available. Set 3D Source to \"As sent\" and connect again.</string>
 
+    <string name="pico_stream_view_hint">The PC and its controls are on the screen in front.</string>
+    <string name="pico_back">Back</string>
+    <string name="pico_back_arrow">← Back</string>
+    <string name="pico_3d">3D</string>
+    <string name="pico_keyboard">Keyboard</string>
+    <string name="pico_right_click">Right click</string>
+    <string name="pico_right_click_hint">The next pinch is a right click.</string>
+    <string name="pico_menu">Menu</string>
+    <string name="pico_3d_show">Show in 3D</string>
+    <string name="pico_3d_converting">The headset is turning the flat picture into 3D. To stop that, disconnect and set 3D Source to \"As sent\" in the settings.</string>
+    <string name="pico_3d_explained">How do the two eyes sit in the picture the PC sends?</string>
+    <string name="pico_settings">Settings</string>
+    <string name="pico_add_pc">Add PC</string>
+    <string name="pico_help">Help</string>
 </resources>

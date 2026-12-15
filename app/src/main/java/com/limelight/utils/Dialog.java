@@ -7,7 +7,9 @@ import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.widget.Button;
 
+import com.limelight.Game;
 import com.limelight.R;
+import com.limelight.ui.StreamOverlay;
 
 public class Dialog implements Runnable {
     private final String title;
@@ -62,6 +64,12 @@ public class Dialog implements Runnable {
         // If we're dying, don't bother creating a dialog
         if (activity.isFinishing())
             return;
+
+        if (activity instanceof Game && StreamOverlay.host() != null) {
+            StreamOverlay.host().setStatus(null);
+            StreamOverlay.host().showNotice(title, message, runOnDismiss);
+            return;
+        }
 
         alert = new AlertDialog.Builder(activity).create();
 

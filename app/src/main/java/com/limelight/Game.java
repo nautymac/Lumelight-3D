@@ -43,6 +43,7 @@ import com.limelight.profiles.ProfilesManager;
 import com.limelight.ui.ExternalControllerView;
 import com.limelight.ui.GameGestures;
 import com.limelight.ui.StreamContainer;
+import com.limelight.ui.StreamOverlay;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.ExternalDisplayControlActivity;
 import com.limelight.utils.MouseModeOption;
@@ -643,11 +644,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                     if (!willStreamHdr) {
                         // Nope, no HDR for us :(
-                        Toast.makeText(this, "Display does not support HDR10", Toast.LENGTH_LONG).show();
+                        showToast("Display does not support HDR10", Toast.LENGTH_LONG);
                     }
                 }
                 else {
-                    Toast.makeText(this, "HDR requires Android 7.0 or later", Toast.LENGTH_LONG).show();
+                    showToast("HDR requires Android 7.0 or later", Toast.LENGTH_LONG);
                 }
             }
         }
@@ -729,16 +730,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 // Don't stream HDR if the decoder can't support it
         if (willStreamHdr && !decoderRenderer.isHevcMain10Hdr10Supported() && !decoderRenderer.isAv1Main10Supported()) {
             willStreamHdr = false;
-            Toast.makeText(this, "Decoder does not support HDR10 profile", Toast.LENGTH_LONG).show();
+            showToast("Decoder does not support HDR10 profile", Toast.LENGTH_LONG);
         }
         // Display a message to the user if HEVC was forced on but we still didn't find a decoder
         if (prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_HEVC && !decoderRenderer.isHevcSupported()) {
-            Toast.makeText(this, "No HEVC decoder found", Toast.LENGTH_LONG).show();
+            showToast("No HEVC decoder found", Toast.LENGTH_LONG);
         }
 
         // Display a message to the user if AV1 was forced on but we still didn't find a decoder
         if (prefConfig.videoFormat == PreferenceConfiguration.FormatOption.FORCE_AV1 && !decoderRenderer.isAv1Supported()) {
-            Toast.makeText(this, "No AV1 decoder found", Toast.LENGTH_LONG).show();
+            showToast("No AV1 decoder found", Toast.LENGTH_LONG);
         }
 
         // H.264 is always supported
@@ -1892,7 +1893,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
             if (message != null) {
                 if (prefConfig.enableLatencyToast) {
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                    showToast(message, Toast.LENGTH_LONG);
                 }
             }
 
@@ -2385,17 +2386,17 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     try {
                         if (!httpConn.sendClipboard(clipboardText)) {
                             if (prefConfig.smartClipboardSyncToast) {
-                                Game.this.runOnUiThread(() -> Toast.makeText(Game.this, getString(R.string.clipboard_sync_unsupported), Toast.LENGTH_SHORT).show());
+                                Game.this.runOnUiThread(() -> showToast(getString(R.string.clipboard_sync_unsupported), Toast.LENGTH_SHORT));
                             }
                         } else {
                             if (prefConfig.smartClipboardSyncToast) {
-                                Game.this.runOnUiThread(() -> Toast.makeText(Game.this, getString(R.string.send_clipboard_success), Toast.LENGTH_SHORT).show());
+                                Game.this.runOnUiThread(() -> showToast(getString(R.string.send_clipboard_success), Toast.LENGTH_SHORT));
                             }
                         }
                     } catch (Exception e) {
                         e.printStackTrace();
                         if (prefConfig.smartClipboardSyncToast) {
-                            Game.this.runOnUiThread(() -> Toast.makeText(Game.this, getString(R.string.send_clipboard_failed) + e.getMessage(), Toast.LENGTH_SHORT).show());
+                            Game.this.runOnUiThread(() -> showToast(getString(R.string.send_clipboard_failed) + e.getMessage(), Toast.LENGTH_SHORT));
                         }
                     }
                 }
@@ -2444,12 +2445,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                     clipboardManager.setPrimaryClip(clipData);
                     if (prefConfig.smartClipboardSyncToast) {
-                        Game.this.runOnUiThread(() -> Toast.makeText(Game.this, getString(R.string.get_clipboard_success), Toast.LENGTH_SHORT).show());
+                        Game.this.runOnUiThread(() -> showToast(getString(R.string.get_clipboard_success), Toast.LENGTH_SHORT));
                     }
                 } catch (Exception e) {
                     e.printStackTrace();
                     if (prefConfig.smartClipboardSyncToast) {
-                        Game.this.runOnUiThread(() -> Toast.makeText(Game.this, getString(R.string.get_clipboard_failed) + e.getMessage(), Toast.LENGTH_SHORT).show());
+                        Game.this.runOnUiThread(() -> showToast(getString(R.string.get_clipboard_failed) + e.getMessage(), Toast.LENGTH_SHORT));
                     }
                 }
                 clipboardSyncRunning = false;
@@ -2471,6 +2472,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void toggleKeyboard() {
+        if (StreamOverlay.host() != null) {
+            StreamOverlay.host().toggleKeyboard();
+            return;
+        }
         if (isOnExternalDisplay()) {
             ExternalDisplayControlActivity.toggleKeyboard();
         } else {
@@ -3451,9 +3456,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     public void toggle3DMode() {
         set3DMode(!is3DEnabled);
 
-        Toast.makeText(this, is3DEnabled
+        showToast(is3DEnabled
                 ? R.string.toast_3d_enabled
-                : R.string.toast_3d_disabled, Toast.LENGTH_SHORT).show();
+                : R.string.toast_3d_disabled, Toast.LENGTH_SHORT);
     }
 
     /**
@@ -3586,6 +3591,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     private boolean screenPointerDown = false;
+    private byte screenPointerButton = MouseButtonPacket.BUTTON_LEFT;
 
     /**
      * A pointer that names a spot on the picture itself rather than on a view of this window.
@@ -3603,8 +3609,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      * @param action MotionEvent.ACTION_DOWN, ACTION_MOVE, ACTION_UP or ACTION_CANCEL
      * @param xFraction 0 at the left edge of the picture, 1 at the right
      * @param yFraction 0 at the top, 1 at the bottom
+     * @param rightButton press the right button instead of the left; read when a pinch begins
      */
-    public boolean handleScreenPointer(int action, float xFraction, float yFraction) {
+    public boolean handleScreenPointer(int action, float xFraction, float yFraction,
+                                       boolean rightButton) {
         if (conn == null || !connected) {
             return false;
         }
@@ -3614,7 +3622,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 conn.sendMousePosition(x, y, reference, reference);
-                conn.sendMouseButtonDown(MouseButtonPacket.BUTTON_LEFT);
+                screenPointerButton = rightButton
+                        ? MouseButtonPacket.BUTTON_RIGHT : MouseButtonPacket.BUTTON_LEFT;
+                conn.sendMouseButtonDown(screenPointerButton);
                 screenPointerDown = true;
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -3626,7 +3636,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     conn.sendMousePosition(x, y, reference, reference);
                 }
                 if (screenPointerDown) {
-                    conn.sendMouseButtonUp(MouseButtonPacket.BUTTON_LEFT);
+                    conn.sendMouseButtonUp(screenPointerButton);
                     screenPointerDown = false;
                 }
                 return true;
@@ -3686,9 +3696,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                         try {
                             sleep(1000);
                             httpConn.quitApp();
-                            Game.this.runOnUiThread(() -> Toast.makeText(Game.this, Game.this.getResources().getString(R.string.applist_quit_success) + " " + appName, Toast.LENGTH_LONG).show());
+                            Game.this.runOnUiThread(() -> showToast(Game.this.getResources().getString(R.string.applist_quit_success) + " " + appName, Toast.LENGTH_LONG));
                         } catch (Exception e) {
-                            Game.this.runOnUiThread(() -> Toast.makeText(Game.this, e.getMessage(), Toast.LENGTH_LONG).show());
+                            Game.this.runOnUiThread(() -> showToast(e.getMessage(), Toast.LENGTH_LONG));
                         }
                     }
                 }
@@ -3722,7 +3732,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     // If video initialization failed and the surface is still valid, display extra information for the user
                     Surface currentSurface = streamContainer.getSurface();
                     if (stage.contains("video") && currentSurface != null && currentSurface.isValid()) {
-                        Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
+                        showToast(getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG);
                     }
 
                     String dialogText = getResources().getString(R.string.conn_error_msg) + " " + stage +" (error "+errorCode+")";
@@ -3879,6 +3889,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     requestedNotificationOverlayVisibility = View.GONE;
                 }
 
+                if (StreamOverlay.host() != null) {
+                    StreamOverlay.host().setStatus(requestedNotificationOverlayVisibility == View.VISIBLE
+                            ? notificationOverlayView.getText().toString() : null);
+                }
+
                 if (!isHidingOverlays) {
                     notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
                 }
@@ -3961,7 +3976,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
-                Toast.makeText(Game.this, message, Toast.LENGTH_LONG).show();
+                showToast(message, Toast.LENGTH_LONG);
             }
         });
     }
@@ -3972,7 +3987,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(Game.this, message, Toast.LENGTH_LONG).show();
+                    showToast(message, Toast.LENGTH_LONG);
                 }
             });
         }
@@ -4171,6 +4186,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 }else{
                     performanceOverlayBig.setText(text);
                 }
+                if (StreamOverlay.host() != null && prefConfig.enablePerfOverlay) {
+                    StreamOverlay.host().setPerformance(text);
+                }
             }
         });
     }
@@ -4226,9 +4244,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     public void toggleZoomMode() {
         this.isPanZoomMode = !this.isPanZoomMode;
         if (this.isPanZoomMode) {
-            Toast.makeText(this, getString(R.string.pan_zoom_mode_enabled), Toast.LENGTH_SHORT).show();
+            showToast(getString(R.string.pan_zoom_mode_enabled), Toast.LENGTH_SHORT);
         } else {
-            Toast.makeText(this, getString(R.string.pan_zoom_mode_disabled), Toast.LENGTH_SHORT).show();
+            showToast(getString(R.string.pan_zoom_mode_disabled), Toast.LENGTH_SHORT);
         }
         updateZoomButtonAppearance();
 
@@ -4437,6 +4455,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
         } else {
             performanceOverlayView.setVisibility(View.GONE);
+            if (StreamOverlay.host() != null) {
+                StreamOverlay.host().setPerformance(null);
+            }
         }
     }
 
@@ -4452,7 +4473,30 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         finish();
     }
 
+    /** A toast, or the same words on the screen the viewer is actually looking at. */
+    private void showToast(CharSequence text, int length) {
+        StreamOverlay.Host overlay = StreamOverlay.host();
+        if (overlay != null && !isFinishing()) {
+            overlay.showMessage(text == null ? "" : text);
+        } else {
+            Toast.makeText(this, text, length).show();
+        }
+    }
+
+    private void showToast(int text, int length) {
+        showToast(getResources().getText(text), length);
+    }
+
     public void quit() {
+        StreamOverlay.Host overlay = StreamOverlay.host();
+        if (overlay != null) {
+            overlay.ask(getString(R.string.game_dialog_title_quit_confirm),
+                    getString(R.string.game_dialog_message_quit_confirm), getString(R.string.yes), () -> {
+                        quitOnStop = true;
+                        finish();
+                    });
+            return;
+        }
         Context context;
         if (isOnExternalDisplay() && ExternalDisplayControlActivity.instance != null) {
             context = ExternalDisplayControlActivity.instance;

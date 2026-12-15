@@ -3,6 +3,9 @@ package com.limelight.utils;
 import java.util.ArrayList;
 import java.util.Iterator;
 
+import com.limelight.Game;
+import com.limelight.ui.StreamOverlay;
+
 import android.app.Activity;
 import android.app.ProgressDialog;
 import android.content.DialogInterface;
@@ -55,12 +58,21 @@ public class SpinnerDialog implements Runnable,OnCancelListener {
         activity.runOnUiThread(this);
     }
 
+    /** The stream's own progress, where the viewer can see it. */
+    private void showOnOverlay(String text)
+    {
+        if (activity instanceof Game && StreamOverlay.host() != null) {
+            StreamOverlay.host().setStatus(text);
+        }
+    }
+
     public void setMessage(final String message)
     {
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
                 progress.setMessage(message);
+                showOnOverlay(message);
             }
         });
     }
@@ -104,6 +116,7 @@ public class SpinnerDialog implements Runnable,OnCancelListener {
                 if (rundownDialogs.remove(this) && progress.isShowing()) {
                     progress.dismiss();
                 }
+                showOnOverlay(null);
             }
         }
     }
